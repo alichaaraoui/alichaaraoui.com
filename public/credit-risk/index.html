@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credit Risk · Reviewer console</title>
+<meta name="description" content="Try the credit-risk model from ITAI 4153: set an applicant's five inputs and see the chance of default, the decision, and why.">
+<link rel="icon" href="/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Playfair+Display:ital,wght@1,500&display=swap">
+<style>
+/*
+  VOICE   calm, exact: an underwriter's working screen, not a dashboard
+  IDEA    the review desk: one application on the left, the verdict on the right
+  PICTURE the risk meter, with the review line drawn across it
+  COLOUR  the site's white and near-black, one orange for "send for review"
+  TYPE    Geist throughout, the site's italic serif for the one human sentence
+*/
+:root{--bg:#fff;--ink:#0a0a0a;--mute:#6b6b6b;--rule:#e5e5e5;--soft:#f4f4f2;--flag:#e4572e;--ok:#0a0a0a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Geist,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.chip{display:inline-block;background:var(--ink);color:#fff;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:3px 7px;text-decoration:none;font-weight:500}
+.chip.light{background:#bdbdbd}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:20px max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto;padding:8px max(4vw,16px) 48px}
+h1{font-size:clamp(30px,4.2vw,48px);line-height:1.05;letter-spacing:-.02em;margin:10px 0 6px;font-weight:600;text-wrap:balance}
+.lede{color:var(--mute);max-width:62ch;margin:0 0 28px;font-size:16px}
+.desk{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:28px;align-items:start}
+.panel{border:1px solid var(--rule);padding:20px}
+.label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0 0 12px}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+.presets button{font:inherit;font-size:13px;border:1px solid var(--rule);background:#fff;color:var(--ink);padding:8px 11px;min-height:40px;cursor:pointer}
+.presets button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.field{padding:12px 0;border-top:1px solid var(--rule);transition:background .3s}
+.field.active{background:var(--soft);box-shadow:-8px 0 0 var(--soft),8px 0 0 var(--soft)}
+.fhead{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.fname{font-weight:500}
+.fval{font-variant-numeric:tabular-nums;white-space:nowrap}
+.fhint{color:var(--mute);font-size:13px;margin:1px 0 6px}
+input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
+.miss{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--mute);cursor:pointer;min-height:28px}
+.miss input{accent-color:var(--ink);width:16px;height:16px}
+.field.missing input[type=range]{opacity:.25}
+.verdict{display:grid;gap:22px}
+.score{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.big{font-size:clamp(56px,9vw,104px);line-height:.9;font-weight:600;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.big small{font-size:.4em;letter-spacing:0;font-weight:500;margin-left:4px}
+.decision{font-size:13px;letter-spacing:.06em;text-transform:uppercase;padding:9px 12px;font-weight:600;color:#fff;background:var(--ok);white-space:nowrap}
+.decision.flag{background:var(--flag)}
+.human{font-family:"Playfair Display",Georgia,serif;font-style:italic;font-size:clamp(20px,2.2vw,26px);line-height:1.25;margin:0;text-wrap:balance}
+.meter{position:relative;height:84px;margin-top:4px}
+.track{position:absolute;left:0;right:0;top:30px;height:18px;background:linear-gradient(90deg,var(--soft) 0,var(--soft) var(--cut),#fbe3dc var(--cut),#fbe3dc 100%)}
+.fill{position:absolute;left:0;top:30px;height:18px;background:var(--ink);transition:width .35s cubic-bezier(.22,1,.36,1)}
+.fill.flag{background:var(--flag)}
+.tick{position:absolute;top:18px;height:42px;border-left:1.5px dashed var(--ink)}
+.tick span{position:absolute;top:-18px;right:8px;font-size:12px;white-space:nowrap}
+.tick.avg{border-left:1px solid #9a9a9a}
+.tick.avg span{right:auto;left:8px;color:var(--mute)}
+.axis{position:absolute;left:0;right:0;top:56px;display:flex;justify-content:space-between;font-size:11px;color:var(--mute);font-variant-numeric:tabular-nums}
+.axis{top:64px}
+.why{display:grid;gap:0}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 180px 72px;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--rule)}
+.row p{margin:0}
+.bar{position:relative;height:12px;background:linear-gradient(90deg,transparent calc(50% - .5px),var(--rule) calc(50% - .5px),var(--rule) calc(50% + .5px),transparent calc(50% + .5px))}
+.bar i{position:absolute;top:0;height:12px;transition:all .35s cubic-bezier(.22,1,.36,1)}
+.bar i.up{left:50%;background:var(--flag)}
+.bar i.down{right:50%;background:var(--ink)}
+.pts{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
+.note{color:var(--mute);font-size:13px;margin:0}
+.band{margin-top:40px;border-top:1px solid var(--ink);padding-top:18px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:6px}
+.fig b{display:block;font-size:clamp(30px,3.4vw,42px);line-height:1;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-bottom:8px}
+.fig p{margin:0;color:var(--mute);max-width:34ch}
+.fine{margin-top:28px;color:var(--mute);font-size:13px;max-width:80ch}
+:focus-visible{outline:2px solid var(--flag);outline-offset:2px}
+@media (max-width:820px){.desk{grid-template-columns:minmax(0,1fr)}.verdict{order:-1}.row{grid-template-columns:minmax(0,1fr) 110px 60px}.figs{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){.tick span{right:auto;left:8px}.tick.avg span{display:none}}
+@media (prefers-reduced-motion:reduce){.fill,.bar i,.field{transition:none}}
+body.demo .fill,body.demo .bar i,body.demo .field{transition:none}
+body.demo .lede{display:none}
+</style>
+</head>
+<body>
+<div class="top">
+  <a class="chip" href="/work/credit-risk/">← Credit Risk</a>
+  <span><span class="chip">Reviewer console</span> <span class="chip light">ITAI 4153</span></span>
+</div>
+<main class="wrap">
+  <h1>Should this loan be approved?</h1>
+  <p class="lede">Set an applicant's five inputs. The model scores them here in your browser, using the same 450 trees and calibration as the deployed service, and tells a reviewer which way to lean and why.</p>
+
+  <div class="desk">
+    <section class="panel" aria-label="Applicant">
+      <p class="label">Applicant</p>
+      <div class="presets" id="presets"></div>
+      <div id="fields"></div>
+    </section>
+
+    <section class="verdict" aria-live="polite">
+      <div>
+        <p class="label">Chance of payment difficulties</p>
+        <div class="score">
+          <div class="big" id="big">–</div>
+          <div class="decision" id="decision">–</div>
+        </div>
+      </div>
+      <p class="human" id="human"></p>
+      <div class="meter" id="meter" aria-hidden="true">
+        <div class="track"></div>
+        <div class="fill" id="fill"></div>
+        <div class="tick" id="cut"><span>review line 7.5%</span></div>
+        <div class="tick avg" id="avg"><span>average applicant 8.1%</span></div>
+        <div class="axis"><span>0%</span><span>10%</span><span>20%</span><span>30%</span><span>40%</span></div>
+      </div>
+      <div>
+        <p class="label">Why: change from a typical applicant</p>
+        <div class="why" id="why"></div>
+        <p class="note" style="margin-top:10px">Each row shows how far the chance would move if that one input were swapped for a typical applicant's, everything else held. Orange pushes towards review; black pushes towards approval.</p>
+      </div>
+    </section>
+  </div>
+
+  <section class="band">
+    <p class="label">On 1,000 past applicants the model never saw</p>
+    <div class="figs">
+      <div class="fig"><b>57 of 81</b><p>people who later had trouble repaying were sent for review instead of approved.</p></div>
+      <div class="fig"><b>8.1% → 4.0%</b><p>the rate of trouble among approved loans, roughly halved.</p></div>
+      <div class="fig"><b>39%</b><p>of applicants go to a person. The usual 0.5 cutoff would have approved every single one.</p></div>
+    </div>
+    <p class="fine">A course project on the Kaggle Home Credit data (ROC-AUC 0.72 on validation). It supports a reviewer; it should not reject anyone on its own. The review line sits at 7.5% because approving someone who defaults was costed at ten times turning away someone who would have repaid. No applicant data is on this page: everything above comes from the inputs you set.</p>
+  </section>
+</main>
+
+<script>
+{
+const FIELDS=[
+  {key:'EXT_SOURCE_3',name:'External credit score C',hint:'From an outside bureau. 0 is worst, 1 is best.',min:0,max:.9,step:.01,typ:.53,missing:'Not reported',fmt:v=>v.toFixed(2)},
+  {key:'EXT_SOURCE_2',name:'External credit score B',hint:'A second bureau score, almost always present.',min:0,max:.9,step:.01,typ:.56,missing:'Not reported',fmt:v=>v.toFixed(2)},
+  {key:'EXT_SOURCE_1',name:'External credit score A',hint:'Missing for more than half of applicants.',min:0,max:.9,step:.01,typ:.5,missing:'Not reported',fmt:v=>v.toFixed(2)},
+  {key:'YEARS',name:'Years in current job',hint:'Longer is steadier.',min:0,max:30,step:.5,typ:4.5,missing:'Not employed',fmt:v=>v===1?'1 year':v+' years'},
+  {key:'OWN_CAR_AGE',name:'Age of their car',hint:'Two in three applicants own no car.',min:0,max:30,step:1,typ:9,missing:'No car',fmt:v=>v===1?'1 year':v+' years'}
+];
+const PRESETS={
+  'Typical':{EXT_SOURCE_3:.53,EXT_SOURCE_2:.56,EXT_SOURCE_1:.5,YEARS:4.5,OWN_CAR_AGE:9},
+  'Strong file':{EXT_SOURCE_3:.75,EXT_SOURCE_2:.72,EXT_SOURCE_1:.75,YEARS:8,OWN_CAR_AGE:3},
+  'Thin file':{EXT_SOURCE_3:null,EXT_SOURCE_2:.3,EXT_SOURCE_1:null,YEARS:1,OWN_CAR_AGE:null},
+  'High risk':{EXT_SOURCE_3:.15,EXT_SOURCE_2:.15,EXT_SOURCE_1:.2,YEARS:.5,OWN_CAR_AGE:null}
+};
+const MAXP=.4,CUT=.075,AVG=.081;
+let M=null,state={...PRESETS['Typical']},preset='Typical',active=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function vector(s){
+  const days=s.YEARS==null?NaN:-s.YEARS*365.25;
+  const n=v=>v==null?NaN:v;
+  return [days,n(s.OWN_CAR_AGE),n(s.EXT_SOURCE_1),n(s.EXT_SOURCE_2),n(s.EXT_SOURCE_3)];
+}
+function raw(x){let z=M.baseline;for(const t of M.trees){let i=0;while(t[i].length>1){const[f,thr,ml,l,r]=t[i];const v=x[f];i=Number.isNaN(v)?(ml?l:r):(v<=thr?l:r)}z+=t[i][0]}return z}
+function cal(z){const X=M.iso_x,Y=M.iso_y;if(z<=X[0])return Y[0];if(z>=X[X.length-1])return Y[Y.length-1];let lo=0,hi=X.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(X[m]<=z)lo=m;else hi=m}return X[hi]===X[lo]?Y[lo]:Y[lo]+(Y[hi]-Y[lo])*(z-X[lo])/(X[hi]-X[lo])}
+const prob=s=>cal(raw(vector(s)));
+const typical=f=>f.typMissing?null:f.typ;
+
+function describe(f,v){
+  if(v==null)return f.missing.toLowerCase();
+  if(f.key.startsWith('EXT'))return (v<.3?'low':v<.6?'middling':'high')+' ('+v.toFixed(2)+')';
+  if(f.key==='YEARS')return f.fmt(v);
+  return 'a '+v+'-year-old car';
+}
+const pct=p=>p<.001?'<0.1':(p*100).toFixed(1);
+
+function buildFields(){
+  $('presets').innerHTML=Object.keys(PRESETS).map(k=>`<button type="button" data-p="${esc(k)}" aria-pressed="${k===preset}">${esc(k)}</button>`).join('');
+  $('fields').innerHTML=FIELDS.map(f=>`<div class="field" id="row-${f.key}">
+    <div class="fhead"><label class="fname" for="in-${f.key}">${esc(f.name)}</label><span class="fval" id="val-${f.key}"></span></div>
+    <p class="fhint">${esc(f.hint)}</p>
+    <input type="range" id="in-${f.key}" min="${f.min}" max="${f.max}" step="${f.step}">
+    <label class="miss"><input type="checkbox" id="miss-${f.key}"> ${esc(f.missing)}</label>
+  </div>`).join('');
+}
+function syncFields(){
+  for(const f of FIELDS){
+    const v=state[f.key],row=$('row-'+f.key);
+    row.classList.toggle('missing',v==null);
+    row.classList.toggle('active',active===f.key);
+    $('miss-'+f.key).checked=v==null;
+    if(v!=null)$('in-'+f.key).value=v;
+    $('val-'+f.key).textContent=v==null?f.missing:f.fmt(+v);
+  }
+  document.querySelectorAll('#presets button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===preset));
+}
+function render(){
+  if(!M)return;
+  syncFields();
+  const p=prob(state),flag=p>=CUT;
+  $('big').innerHTML=`${pct(p)}<small>%</small>`;
+  const d=$('decision');d.textContent=flag?'Send for review':'Lean approve';d.classList.toggle('flag',flag);
+  const per=Math.round(p*100);
+  $('human').textContent=(per<1?'Fewer than 1 in 100':'About '+per+' in 100')+' applicants like this one have trouble repaying.'+(flag?' A person should look at this file.':' Below the review line.');
+  const w=Math.min(p,MAXP)/MAXP*100;
+  const fill=$('fill');fill.style.width=w+'%';fill.classList.toggle('flag',flag);
+  const rows=FIELDS.map(f=>{
+    const t=typical(f);
+    if(state[f.key]===t)return {f,d:0,same:true};
+    const alt={...state,[f.key]:t};
+    return {f,d:p-prob(alt)};
+  }).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d));
+  const span=Math.max(.05,...rows.map(r=>Math.abs(r.d)));
+  $('why').innerHTML=rows.map(({f,d,same})=>{
+    const pp=d*100,small=Math.abs(pp)<.2;
+    const txt=same?`${esc(f.name)}: typical`:`${esc(f.name)} is ${esc(describe(f,state[f.key]))}`;
+    const wv=Math.abs(d)/span*50;
+    return `<div class="row"><p>${txt}</p><div class="bar"><i class="${d>0?'up':'down'}" style="width:${small?0:wv}%"></i></div><div class="pts">${small?'±0':(pp>0?'+':'−')+Math.abs(pp).toFixed(1)} pts</div></div>`;
+  }).join('');
+}
+function place(){
+  $('meter').style.setProperty('--cut',(CUT/MAXP*100)+'%');
+  $('cut').style.left=(CUT/MAXP*100)+'%';
+  $('avg').style.left=(AVG/MAXP*100)+'%';
+}
+
+document.addEventListener('click',e=>{const b=e.target.closest('#presets button');if(!b)return;preset=b.dataset.p;state={...PRESETS[preset]};active=null;render()});
+document.addEventListener('input',e=>{
+  const id=e.target.id||'';const key=id.replace(/^(in|miss)-/,'');const f=FIELDS.find(x=>x.key===key);if(!f)return;
+  if(id.startsWith('miss-'))state[key]=e.target.checked?null:+$('in-'+key).value;
+  else state[key]=+e.target.value;
+  preset='';active=key;render();
+});
+
+/* ?demo&t=N renders frame N of a fixed sequence, for recording the clip. */
+const qs=new URLSearchParams(location.search);
+const lerp=(a,b,u)=>a+(b-a)*Math.min(1,Math.max(0,u));
+const ease=u=>{u=Math.min(1,Math.max(0,u));return u<.5?2*u*u:1-(-2*u+2)**2/2};
+function demoFrame(t){
+  const T=PRESETS['Typical'],S=PRESETS['Strong file'];
+  let s={...T},a=null,pr='Typical';
+  if(t>=15){a='EXT_SOURCE_3';pr='';s.EXT_SOURCE_3=+lerp(.53,.12,ease((t-15)/35)).toFixed(2)}
+  if(t>=68){a='EXT_SOURCE_1';s.EXT_SOURCE_1=null}
+  if(t>=90){a='OWN_CAR_AGE';s.OWN_CAR_AGE=null}
+  if(t>=118){s={...S};a=null;pr='Strong file'}
+  return {s,a,pr};
+}
+fetch('model.json').then(r=>r.json()).then(j=>{
+  M=j;buildFields();place();
+  if(qs.has('demo')){document.body.classList.add('demo');const f=demoFrame(+qs.get('t')||0);state=f.s;active=f.a;preset=f.pr}
+  render();
+}).catch(()=>{$('human').textContent='The model file did not load. Refresh to try again.'});
+}
+</script>
+</body>
+</html>
