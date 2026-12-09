@@ -15,9 +15,9 @@ collaborators: Timothy Lin, Addison, Alexis Arenas-Villalba
 
 **A lender has to decide on every application before it knows who will
 repay.** We built a model that estimates the chance of trouble, deployed it
-as a live service, and made it check its own inputs every hour. The
-[reviewer console](/credit-risk/) runs the same model in your browser: move
-an applicant's inputs and watch the decision change.
+as a live service, and made it check its own inputs every hour. You can
+[try the model](/credit-risk/): enter an applicant, press Predict, and get
+the default probability, the decision and the Shapley values behind it.
 
 ## What it does for a lender
 

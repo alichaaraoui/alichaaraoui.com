@@ -3,227 +3,254 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Credit Risk · Would you lend?</title>
-<meta name="description" content="Try the credit-risk model from ITAI 4153: set an applicant's five inputs and see, out of 100 people like them, how many would struggle to repay.">
+<title>Credit Risk · Predict</title>
+<meta name="description" content="Score a loan applicant with the credit-risk model from ITAI 4153: default probability, decision at the cost-tuned threshold, and a Shapley breakdown of why.">
 <link rel="icon" href="/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Playfair+Display:ital,wght@0,400;1,400&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
 <style>
 /*
-  VOICE   quiet, gallery-like: one question, one answer
-  IDEA    a hundred people like this applicant; the dark ones struggle to repay
-  PICTURE the 10 x 10 grid of people
-  COLOUR  the site's white and near-black, greys only
-  TYPE    Geist small caps for labels, Playfair for the answer
+  VOICE   a working ML tool: exact, plain, no decoration
+  IDEA    the /predict endpoint, with a face: request in, probability and reasons out
+  PICTURE the waterfall from a typical applicant to this one
+  COLOUR  site black and white; SHAP's red (raises risk) and blue (lowers it)
+  TYPE    Geist for words, Geist Mono for feature names and numbers
 */
-:root{--ink:#0a0a0a;--mute:#8a8a8a;--rule:#e5e5e5;--faint:#f2f2f2}
+:root{--ink:#0a0a0a;--mute:#737373;--rule:#e5e5e5;--soft:#f5f5f5;--up:#ff0051;--down:#008bfb}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:#fff;color:var(--ink);font:14px/1.5 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip}
 a{color:inherit}
-.chip{display:inline-block;background:var(--ink);color:#fff;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;padding:2px 6px;text-decoration:none;font-weight:500;line-height:1.5;border:0;font-family:inherit;cursor:pointer}
-.chip.ghost{background:#fff;color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.mono{font-family:"Geist Mono",ui-monospace,monospace}
+.chip{display:inline-block;background:var(--ink);color:#fff;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:3px 7px;text-decoration:none;font-weight:500;line-height:1.4;border:0;font-family:inherit}
 .chip.grey{background:#bdbdbd}
-.cap{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:0}
-header{display:flex;justify-content:space-between;align-items:center;padding:18px 28px}
-main{max-width:1280px;margin:0 auto;padding:4vh 28px 40px}
-.intro{text-align:center;margin:0 auto 5vh}
-h1{font-family:"Playfair Display",Georgia,serif;font-weight:400;font-size:clamp(34px,4.4vw,60px);line-height:1;letter-spacing:-.01em;margin:10px 0 0}
+header{display:flex;justify-content:space-between;align-items:center;padding:18px 28px;gap:12px;flex-wrap:wrap}
+main{max-width:1240px;margin:0 auto;padding:12px 28px 48px}
+h1{font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-.02em;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 24px;max-width:70ch}
+.label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0 0 10px;font-weight:500}
 
-.stage{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:clamp(28px,5vw,80px);align-items:center}
+.app{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);border:1px solid var(--ink)}
+form{padding:22px;border-right:1px solid var(--ink)}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+.presets button{font:inherit;font-size:12.5px;background:#fff;border:1px solid var(--rule);padding:6px 10px;cursor:pointer;color:var(--ink)}
+.presets button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:#fff}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:4px 12px;padding:11px 0;border-top:1px solid var(--rule);align-items:center}
+.f label{font-size:12.5px;font-weight:500}
+.f .hint{grid-column:1/-1;color:var(--mute);font-size:12px;margin:0;display:flex;justify-content:space-between;gap:8px}
+.f input[type=number]{font:inherit;font-family:"Geist Mono",monospace;font-size:13px;width:100%;padding:7px 8px;border:1px solid var(--rule);background:#fff;color:var(--ink);text-align:right;border-radius:0}
+.f input[type=number]:disabled{color:#bbb;background:var(--soft)}
+.miss{display:inline-flex;gap:5px;align-items:center;cursor:pointer;white-space:nowrap}
+.miss input{accent-color:var(--ink);margin:0}
+.go{margin-top:18px;width:100%;font:inherit;font-weight:500;font-size:14px;background:var(--ink);color:#fff;border:0;padding:12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center}
+.go kbd{font-family:"Geist Mono",monospace;font-size:11px;color:#aaa}
 
-/* inputs */
-.inputs{max-width:340px;justify-self:end;width:100%}
-.presets{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 22px}
-.presets .chip{padding:5px 8px}
-.field{padding:12px 0 6px;border-top:1px solid var(--rule)}
-.field:last-child{border-bottom:1px solid var(--rule)}
-.fhead{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-.fname{font-size:13px}
-.field.active .fname{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
-.fval{font-variant-numeric:tabular-nums;font-size:13px;display:flex;gap:8px;align-items:baseline}
-.none{font:inherit;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);background:none;border:0;padding:6px 0;cursor:pointer}
-.none[aria-pressed=true]{color:var(--ink)}
-input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:26px;background:transparent;margin:0;cursor:pointer}
-input[type=range]::-webkit-slider-runnable-track{height:1px;background:var(--ink)}
-input[type=range]::-moz-range-track{height:1px;background:var(--ink)}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;background:var(--ink);border:0;border-radius:0;margin-top:-5px}
-input[type=range]::-moz-range-thumb{width:11px;height:11px;background:var(--ink);border:0;border-radius:0}
-.field.missing input[type=range]{opacity:.18}
+.out{padding:22px 26px;display:grid;gap:22px;align-content:start;transition:opacity .2s}
+.out.stale{opacity:.35}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.prob{font-family:"Geist Mono",monospace;font-size:clamp(48px,6vw,72px);line-height:1;letter-spacing:-.04em;font-weight:500}
+.prob small{font-size:.32em;letter-spacing:0;color:var(--mute);margin-left:6px}
+.verdict{font-size:13px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;padding:9px 12px;border:1px solid var(--ink)}
+.verdict.review{background:var(--ink);color:#fff}
+.read{margin:8px 0 0;color:var(--mute);max-width:52ch}
+.meta{font-family:"Geist Mono",monospace;font-size:11.5px;color:var(--mute);text-align:right}
 
-/* the hundred */
-.crowd{display:grid;justify-items:center;gap:16px}
-.grid{display:grid;grid-template-columns:repeat(10,1fr);gap:clamp(7px,.9vw,11px)}
-.grid i{width:clamp(16px,1.9vw,24px);aspect-ratio:1;border-radius:50%;box-shadow:inset 0 0 0 1px #cfcfcf;transition:background .25s,box-shadow .25s}
-.grid i.on{background:var(--ink);box-shadow:none}
-.grid i.line{box-shadow:inset 0 0 0 1px var(--ink)}
-.legend{display:flex;gap:16px;align-items:center}
-.legend span{display:inline-flex;gap:6px;align-items:center}
-.legend b{width:9px;height:9px;border-radius:50%;display:inline-block}
+.wf{display:grid;gap:0}
+.wrow{display:grid;grid-template-columns:150px minmax(0,1fr) 62px;gap:12px;align-items:center;height:34px;border-top:1px solid var(--rule)}
+.wrow:last-child{border-bottom:1px solid var(--rule)}
+.wrow .n{font-family:"Geist Mono",monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wrow .n em{font-style:normal;color:var(--mute)}
+.wrow .v{font-family:"Geist Mono",monospace;font-size:12px;text-align:right;white-space:nowrap}
+.track{position:relative;height:100%}
+.track i{position:absolute;top:9px;height:16px}
+.track i.up{background:var(--up)}
+.track i.down{background:var(--down)}
+.track i.base{background:#d4d4d4}
+.track i.final{background:var(--ink)}
+.track .cut{position:absolute;top:0;bottom:0;border-left:1px dashed var(--ink)}
+.wfnote{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--mute)}
+.key{display:inline-flex;gap:14px}
+.key span{display:inline-flex;gap:5px;align-items:center}
+.key b{width:9px;height:9px;display:inline-block}
 
-/* answer */
-.answer{max-width:360px}
-.count{font-family:"Playfair Display",Georgia,serif;font-size:clamp(64px,7.5vw,112px);line-height:.85;letter-spacing:-.03em;font-variant-numeric:lining-nums tabular-nums}
-.count small{font-size:.28em;letter-spacing:0;margin-left:6px;font-family:Geist,sans-serif;color:var(--mute)}
-.say{font-family:"Playfair Display",Georgia,serif;font-style:italic;font-size:clamp(19px,1.7vw,23px);line-height:1.3;margin:14px 0 16px;text-wrap:pretty}
-.verdict{display:flex;gap:6px;align-items:center;margin-bottom:28px}
-.why{display:grid;gap:7px}
-.why p{margin:0}
-.wrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;font-size:13px;align-items:baseline}
-.wrow span:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.wrow em{font-style:normal;color:var(--mute)}
+details{border-top:1px solid var(--rule);padding-top:12px}
+summary{cursor:pointer;font-size:12.5px;color:var(--mute)}
+pre{font-family:"Geist Mono",monospace;font-size:12px;background:var(--soft);padding:12px;margin:10px 0 0;overflow:auto;line-height:1.5}
 
-/* footer facts */
-.facts{margin-top:9vh;border-top:1px solid var(--rule);padding-top:22px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.3fr);gap:28px}
-.fact b{display:block;font-family:"Playfair Display",Georgia,serif;font-weight:400;font-size:30px;line-height:1;margin:8px 0 6px;font-variant-numeric:lining-nums}
-.fact p,.fine{margin:0;color:var(--mute);font-size:12.5px;line-height:1.5}
-.fine{align-self:end}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--ink);border-top:0}
+.stat{padding:16px 22px;border-right:1px solid var(--rule)}
+.stat:last-child{border-right:0}
+.stat b{display:block;font-family:"Geist Mono",monospace;font-size:24px;font-weight:500;letter-spacing:-.02em;margin:2px 0 2px}
+.stat p{margin:0;color:var(--mute);font-size:12.5px}
+.fine{color:var(--mute);font-size:12.5px;max-width:90ch;margin:18px 0 0}
+:focus-visible{outline:2px solid var(--down);outline-offset:1px}
 
-:focus-visible{outline:1px solid var(--ink);outline-offset:3px}
-@media (max-width:980px){
-  .stage{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-  .inputs{grid-column:1/-1;grid-row:2;justify-self:center;max-width:520px}
-  .facts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media (max-width:900px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  form{border-right:0;border-bottom:1px solid var(--ink)}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stat:nth-child(2){border-right:0}.stat:nth-child(-n+2){border-bottom:1px solid var(--rule)}
 }
-@media (max-width:620px){
-  header{padding:14px 16px}main{padding:2vh 16px 32px}
-  .stage{grid-template-columns:minmax(0,1fr);gap:28px}
-  .inputs{grid-row:auto;order:3}
-  .answer{text-align:center;justify-self:center}.verdict{justify-content:center}
-  .facts{grid-template-columns:minmax(0,1fr)}
+@media (max-width:520px){
+  header,main{padding-left:16px;padding-right:16px}
+  form,.out{padding:18px 16px}
+  .wrow{grid-template-columns:108px minmax(0,1fr) 54px;gap:8px}
 }
-@media (prefers-reduced-motion:reduce){.grid i{transition:none}}
-body.demo .grid i{transition:none}
-body.demo .facts{display:none}
+body.demo .out{transition:none}
+body.demo .fine,body.demo details{display:none}
 </style>
 </head>
 <body>
 <header>
   <a class="chip" href="/work/credit-risk/">← Credit Risk</a>
-  <span><span class="chip">Try the model</span> <span class="chip grey">ITAI 4153</span></span>
+  <span><span class="chip">Predict</span> <span class="chip grey">ITAI 4153</span></span>
 </header>
 <main>
-  <div class="intro">
-    <p class="cap">a loan-default model, running in your browser</p>
-    <h1>Would you lend to this person?</h1>
-  </div>
+  <h1>Loan default risk</h1>
+  <p class="sub">Our calibrated gradient-boosting model (450 trees, five features), exported from scikit-learn and running in your browser. It returns the same probability as our FastAPI <span class="mono">/predict</span> endpoint on Cloud Run.</p>
 
-  <div class="stage">
-    <section class="inputs" aria-label="Applicant">
-      <p class="cap">The applicant</p>
+  <div class="app">
+    <form id="form" autocomplete="off">
+      <p class="label">Applicant</p>
       <div class="presets" id="presets"></div>
       <div id="fields"></div>
-    </section>
+      <button class="go" type="submit">Predict <kbd>↵ Enter</kbd></button>
+    </form>
 
-    <section class="crowd" aria-hidden="true">
-      <div class="grid" id="grid"></div>
-      <div class="legend cap">
-        <span><b style="background:var(--ink)"></b>struggle to repay</span>
-        <span><b style="box-shadow:inset 0 0 0 1px var(--ink)"></b>review line</span>
+    <section class="out stale" id="out" aria-live="polite">
+      <div class="head">
+        <div>
+          <p class="label">Probability of default</p>
+          <div class="prob" id="prob">—</div>
+          <p class="read" id="read">Fill in an applicant and press Predict.</p>
+        </div>
+        <div>
+          <div class="verdict" id="verdict">—</div>
+          <p class="meta" id="meta"></p>
+        </div>
       </div>
-    </section>
 
-    <section class="answer" aria-live="polite">
-      <p class="cap">Out of 100 people like them</p>
-      <div class="count" id="count">–</div>
-      <p class="say" id="say"></p>
-      <div class="verdict"><span class="chip" id="verdict">–</span></div>
-      <div class="why" id="why"></div>
+      <div>
+        <p class="label">Why: Shapley contributions</p>
+        <div class="wf" id="wf"></div>
+        <div class="wfnote">
+          <span class="key"><span><b style="background:var(--up)"></b>raises risk</span><span><b style="background:var(--down)"></b>lowers risk</span><span><b style="border-left:1px dashed var(--ink)"></b>threshold 0.075</span></span>
+          <span>Exact Shapley values against a median applicant (32 model calls)</span>
+        </div>
+      </div>
+
+      <details>
+        <summary>Request and response</summary>
+        <pre id="io"></pre>
+      </details>
     </section>
   </div>
 
-  <section class="facts">
-    <div class="fact"><p class="cap">Caught</p><b>57 of 81</b><p>people who later struggled were sent for review, not approved.</p></div>
-    <div class="fact"><p class="cap">Approved loans</p><b>8.1% → 4.0%</b><p>the share that went bad, roughly halved.</p></div>
-    <div class="fact"><p class="cap">The cost</p><b>39%</b><p>of applicants go to a person. A 0.5 cutoff would approve them all.</p></div>
-    <p class="fine">Tested on 1,000 past applicants the model never saw (Kaggle Home Credit, ROC-AUC 0.72). The review line is 7.5 in 100, because approving someone who defaults was costed at ten times turning away someone who would have repaid. It advises a reviewer; it never rejects anyone alone. No real applicant data is on this page.</p>
-  </section>
+  <div class="stats">
+    <div class="stat"><p class="label">ROC-AUC</p><b>0.72</b><p>on 1,000 held-out applicants</p></div>
+    <div class="stat"><p class="label">Defaulters caught</p><b>57 / 81</b><p>sent for review, not approved</p></div>
+    <div class="stat"><p class="label">Default rate, approved</p><b>8.1% → 4.0%</b><p>versus approving everyone</p></div>
+    <div class="stat"><p class="label">Latency</p><b>76 ms</b><p>p95 on Cloud Run</p></div>
+  </div>
+  <p class="fine">Trained on the Kaggle Home Credit data. The threshold is 0.075, not 0.5, because approving a defaulter was costed at ten times turning away a good applicant; at 0.5 the model approves everyone. "Review" sends the file to a person: the model never rejects anyone on its own. The example applicants are made up; no real applicant data is on this page.</p>
 </main>
 
 <script>
 {
 const FIELDS=[
-  {key:'EXT_SOURCE_3',name:'Credit score C',min:0,max:.9,step:.01,typ:.53,none:'none',fmt:v=>v.toFixed(2)},
-  {key:'EXT_SOURCE_2',name:'Credit score B',min:0,max:.9,step:.01,typ:.56,none:'none',fmt:v=>v.toFixed(2)},
-  {key:'EXT_SOURCE_1',name:'Credit score A',min:0,max:.9,step:.01,typ:.5,none:'none',fmt:v=>v.toFixed(2)},
-  {key:'YEARS',name:'Years in current job',min:0,max:30,step:.5,typ:4.5,none:'no job',fmt:v=>v+' yr'},
-  {key:'OWN_CAR_AGE',name:'Age of their car',min:0,max:30,step:1,typ:9,none:'no car',fmt:v=>v+' yr'}
+  {key:'EXT_SOURCE_3',idx:4,hint:'external credit score, 0–1',step:.01,min:0,max:1},
+  {key:'EXT_SOURCE_2',idx:3,hint:'external credit score, 0–1',step:.01,min:0,max:1},
+  {key:'EXT_SOURCE_1',idx:2,hint:'external credit score, 0–1',step:.01,min:0,max:1},
+  {key:'DAYS_EMPLOYED',idx:0,hint:'days in current job, negative',step:1,min:-20000,max:0},
+  {key:'OWN_CAR_AGE',idx:1,hint:'age of car in years',step:1,min:0,max:70}
 ];
+/* training medians, the reference applicant for the Shapley values */
+const REF=[-1599.5,9,.4998,.5641,.5317];
 const PRESETS={
-  'Typical':{EXT_SOURCE_3:.53,EXT_SOURCE_2:.56,EXT_SOURCE_1:.5,YEARS:4.5,OWN_CAR_AGE:9},
-  'Strong':{EXT_SOURCE_3:.75,EXT_SOURCE_2:.72,EXT_SOURCE_1:.75,YEARS:8,OWN_CAR_AGE:3},
-  'Thin file':{EXT_SOURCE_3:null,EXT_SOURCE_2:.3,EXT_SOURCE_1:null,YEARS:1,OWN_CAR_AGE:null},
-  'High risk':{EXT_SOURCE_3:.15,EXT_SOURCE_2:.15,EXT_SOURCE_1:.2,YEARS:.5,OWN_CAR_AGE:null}
+  'Typical':{EXT_SOURCE_3:.53,EXT_SOURCE_2:.56,EXT_SOURCE_1:.5,DAYS_EMPLOYED:-1644,OWN_CAR_AGE:9},
+  'Strong':{EXT_SOURCE_3:.75,EXT_SOURCE_2:.72,EXT_SOURCE_1:.75,DAYS_EMPLOYED:-2922,OWN_CAR_AGE:3},
+  'Thin file':{EXT_SOURCE_3:null,EXT_SOURCE_2:.3,EXT_SOURCE_1:null,DAYS_EMPLOYED:-365,OWN_CAR_AGE:null},
+  'High risk':{EXT_SOURCE_3:.15,EXT_SOURCE_2:.15,EXT_SOURCE_1:.2,DAYS_EMPLOYED:-180,OWN_CAR_AGE:null}
 };
 const CUT=.075;
-let M=null,state={...PRESETS['Typical']},preset='Typical',active=null;
+let M=null,preset='Typical';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-function vector(s){const n=v=>v==null?NaN:v;return [s.YEARS==null?NaN:-s.YEARS*365.25,n(s.OWN_CAR_AGE),n(s.EXT_SOURCE_1),n(s.EXT_SOURCE_2),n(s.EXT_SOURCE_3)]}
 function raw(x){let z=M.baseline;for(const t of M.trees){let i=0;while(t[i].length>1){const[f,thr,ml,l,r]=t[i];const v=x[f];i=Number.isNaN(v)?(ml?l:r):(v<=thr?l:r)}z+=t[i][0]}return z}
 function cal(z){const X=M.iso_x,Y=M.iso_y;if(z<=X[0])return Y[0];if(z>=X[X.length-1])return Y[Y.length-1];let lo=0,hi=X.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(X[m]<=z)lo=m;else hi=m}return X[hi]===X[lo]?Y[lo]:Y[lo]+(Y[hi]-Y[lo])*(z-X[lo])/(X[hi]-X[lo])}
-const prob=s=>cal(raw(vector(s)));
+const prob=x=>cal(raw(x));
 
-const cap1=s=>s[0].toUpperCase()+s.slice(1);
-function phrase(f,v){
-  if(v==null)return f.key.startsWith('EXT')?f.name+' missing':f.none;
-  if(f.key.startsWith('EXT'))return f.name+' '+(v<.3?'low':v<.6?'middling':'high');
-  if(f.key==='YEARS')return v<2?'new in the job':'long in the job';
-  return v<5?'newer car':'older car';
+/* exact Shapley values: every subset of the 5 features takes this applicant's
+   values, the rest take the reference's; 2^5 = 32 model calls. */
+function shapley(x){
+  const n=5,f=new Array(1<<n);
+  for(let m=0;m<1<<n;m++)f[m]=prob(x.map((v,i)=>m>>i&1?v:REF[i]));
+  const fact=k=>k<2?1:k*fact(k-1),phi=new Array(n).fill(0);
+  for(let i=0;i<n;i++)for(let m=0;m<1<<n;m++){if(m>>i&1)continue;let s=0;for(let j=0;j<n;j++)s+=m>>j&1;phi[i]+=fact(s)*fact(n-s-1)/fact(n)*(f[m|1<<i]-f[m])}
+  return {phi,base:f[0],full:f[(1<<n)-1]};
 }
 
 function build(){
-  $('presets').innerHTML=Object.keys(PRESETS).map(k=>`<button type="button" class="chip ghost" data-p="${esc(k)}">${esc(k)}</button>`).join('');
-  $('fields').innerHTML=FIELDS.map(f=>`<div class="field" id="row-${f.key}">
-    <div class="fhead"><label class="fname" for="in-${f.key}">${esc(f.name)}</label>
-    <span class="fval"><button type="button" class="none" id="none-${f.key}">${esc(f.none)}</button><span id="val-${f.key}"></span></span></div>
-    <input type="range" id="in-${f.key}" min="${f.min}" max="${f.max}" step="${f.step}">
+  $('presets').innerHTML=Object.keys(PRESETS).map(k=>`<button type="button" data-p="${esc(k)}" aria-pressed="false">${esc(k)}</button>`).join('');
+  $('fields').innerHTML=FIELDS.map(f=>`<div class="f">
+    <label class="mono" for="in-${f.key}">${f.key}</label>
+    <input type="number" id="in-${f.key}" step="${f.step}" min="${f.min}" max="${f.max}">
+    <p class="hint"><span>${esc(f.hint)}</span><label class="miss"><input type="checkbox" id="na-${f.key}"> missing</label></p>
   </div>`).join('');
-  $('grid').innerHTML='<i></i>'.repeat(100);
 }
-function render(){
+function setInputs(s){
+  for(const f of FIELDS){const v=s[f.key];$('na-'+f.key).checked=v==null;const el=$('in-'+f.key);el.disabled=v==null;if(v!=null)el.value=v}
+  document.querySelectorAll('#presets button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===preset));
+}
+function readInputs(){
+  const s={};for(const f of FIELDS){const na=$('na-'+f.key).checked,v=parseFloat($('in-'+f.key).value);s[f.key]=na||Number.isNaN(v)?null:v}return s;
+}
+const toX=s=>{const x=new Array(5);for(const f of FIELDS)x[f.idx]=s[f.key]==null?NaN:s[f.key];return x};
+const fmtP=p=>p.toFixed(3);
+const pts=d=>(d>=0?'+':'−')+Math.abs(d).toFixed(3);
+
+function predict(){
   if(!M)return;
-  for(const f of FIELDS){
-    const v=state[f.key],row=$('row-'+f.key);
-    row.classList.toggle('missing',v==null);row.classList.toggle('active',active===f.key);
-    $('none-'+f.key).setAttribute('aria-pressed',v==null);
-    if(v!=null)$('in-'+f.key).value=v;
-    $('val-'+f.key).textContent=v==null?'—':f.fmt(+v);
+  const t0=performance.now();
+  const s=readInputs(),x=toX(s),p=prob(x),{phi,base}=shapley(x);
+  const ms=performance.now()-t0,review=p>=CUT;
+  $('out').classList.remove('stale');
+  $('prob').innerHTML=fmtP(p);
+  const v=$('verdict');v.textContent=review?'Send for review':'Approve';v.classList.toggle('review',review);
+  $('meta').textContent=ms.toFixed(1)+' ms in browser';
+  $('read').textContent=`About ${Math.max(1,Math.round(p*100))} in 100 applicants like this one default. `+(review?'Above the 0.075 threshold, so a person reviews the file.':'Below the 0.075 threshold.');
+  const rows=FIELDS.map(f=>({key:f.key,val:s[f.key],d:phi[f.idx]})).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d));
+  let hi=Math.max(base,p,CUT),c=base;for(const r of rows){c+=r.d;hi=Math.max(hi,c)}
+  const D=Math.max(.1,hi*1.12),X=v=>(v/D*100).toFixed(2)+'%';
+  let cum=base,html=`<div class="wrow"><span class="n">median applicant</span><span class="track"><i class="base" style="left:0;width:${X(base)}"></i><span class="cut" style="left:${X(CUT)}"></span></span><span class="v">${fmtP(base)}</span></div>`;
+  for(const r of rows){
+    const a=cum,b=cum+r.d;cum=b;const lo=Math.min(a,b),w=Math.max(Math.abs(r.d),D*.004);
+    html+=`<div class="wrow"><span class="n">${r.key} <em>= ${r.val==null?'NaN':r.val}</em></span><span class="track"><i class="${r.d>=0?'up':'down'}" style="left:${X(lo)};width:${X(w)}"></i><span class="cut" style="left:${X(CUT)}"></span></span><span class="v">${pts(r.d)}</span></div>`;
   }
-  document.querySelectorAll('#presets .chip').forEach(b=>b.classList.toggle('ghost',b.dataset.p!==preset));
-  const p=prob(state),n=Math.round(p*100),flag=p>=CUT;
-  [...$('grid').children].forEach((d,i)=>{d.className=i<n?'on':(i===7?'line':'')});
-  $('count').innerHTML=(p<.005?'&lt;1':n)+'<small>struggle to repay</small>';
-  $('say').textContent=flag?'That is above the review line of 7.5. A person should look at this file before anyone says yes.':'That is under the review line of 7.5. The model would lean towards approving.';
-  const v=$('verdict');v.textContent=flag?'Send for review':'Lean approve';v.classList.toggle('ghost',!flag);
-  const rows=FIELDS.map(f=>{const t=f.typ;if(state[f.key]===t)return null;return {f,d:p-prob({...state,[f.key]:t})}})
-    .filter(r=>r&&Math.abs(r.d)>=.002).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d)).slice(0,3);
-  $('why').innerHTML=rows.length?'<p class="cap" style="margin-bottom:2px">Why, against a typical applicant</p>'+rows.map(({f,d})=>`<div class="wrow"><span>${esc(cap1(phrase(f,state[f.key])))}</span><span>${d>0?'+':'−'}${Math.abs(d*100).toFixed(0)} <em>in 100</em></span></div>`).join(''):'<p class="cap">Nothing unusual about this file</p>';
+  html+=`<div class="wrow"><span class="n"><b>this applicant</b></span><span class="track"><i class="final" style="left:0;width:${X(p)}"></i><span class="cut" style="left:${X(CUT)}"></span></span><span class="v"><b>${fmtP(p)}</b></span></div>`;
+  $('wf').innerHTML=html;
+  const req={};for(const f of FIELDS)req[f.key]=s[f.key];
+  $('io').textContent='POST /predict\n'+JSON.stringify(req,null,2)+'\n\n200 OK\n'+JSON.stringify({probability:+p.toFixed(4),threshold:CUT,decision:review?'REVIEW':'APPROVE'},null,2);
 }
 
-document.addEventListener('click',e=>{
-  const b=e.target.closest('#presets .chip');if(b){preset=b.dataset.p;state={...PRESETS[preset]};active=null;render();return}
-  const nb=e.target.closest('.none');if(nb){const k=nb.id.slice(5);state[k]=state[k]==null?FIELDS.find(f=>f.key===k).typ:null;preset='';active=k;render()}
+$('form').addEventListener('submit',e=>{e.preventDefault();predict();if(innerWidth<900)$('out').scrollIntoView({behavior:'smooth',block:'start'})});
+document.addEventListener('click',e=>{const b=e.target.closest('#presets button');if(!b)return;preset=b.dataset.p;setInputs(PRESETS[preset]);predict()});
+document.addEventListener('input',e=>{
+  if(e.target.id.startsWith('na-')){const k=e.target.id.slice(3);$('in-'+k).disabled=e.target.checked;if(!e.target.checked&&$('in-'+k).value==='')$('in-'+k).value=REF[FIELDS.find(f=>f.key===k).idx]}
+  preset='';document.querySelectorAll('#presets button').forEach(b=>b.setAttribute('aria-pressed','false'));
+  $('out').classList.add('stale');
 });
-document.addEventListener('input',e=>{const k=(e.target.id||'').replace(/^in-/,'');if(!FIELDS.some(f=>f.key===k))return;state[k]=+e.target.value;preset='';active=k;render()});
 
 /* ?demo&t=N renders frame N of a fixed sequence, for recording the clip. */
 const qs=new URLSearchParams(location.search);
-const lerp=(a,b,u)=>a+(b-a)*u;
-const ease=u=>{u=Math.min(1,Math.max(0,u));return u<.5?2*u*u:1-(-2*u+2)**2/2};
-function demoFrame(t){
-  let s={...PRESETS['Typical']},a=null,pr='Typical';
-  if(t>=15){a='EXT_SOURCE_3';pr='';s.EXT_SOURCE_3=+lerp(.53,.12,ease((t-15)/35)).toFixed(2)}
-  if(t>=68){a='EXT_SOURCE_1';s.EXT_SOURCE_1=null}
-  if(t>=90){a='OWN_CAR_AGE';s.OWN_CAR_AGE=null}
-  if(t>=118){s={...PRESETS['Strong']};a=null;pr='Strong'}
-  return {s,a,pr};
-}
 fetch('model.json').then(r=>r.json()).then(j=>{
   M=j;build();
-  if(qs.has('demo')){document.body.classList.add('demo');const f=demoFrame(+qs.get('t')||0);state=f.s;active=f.a;preset=f.pr}
-  render();
-}).catch(()=>{$('say').textContent='The model file did not load. Refresh to try again.'});
+  if(qs.has('demo')){
+    document.body.classList.add('demo');
+    const t=+qs.get('t')||0,order=['Typical','Thin file','High risk','Strong'];
+    preset=order[Math.min(3,Math.floor(t/30))];setInputs(PRESETS[preset]);predict();
+  }else{setInputs(PRESETS[preset]);predict()}
+}).catch(()=>{$('read').textContent='The model file did not load. Refresh to try again.'});
 }
 </script>
 </body>
