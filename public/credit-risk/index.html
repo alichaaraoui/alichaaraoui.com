@@ -3,255 +3,477 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Credit Risk · Predict</title>
-<meta name="description" content="Score a loan applicant with the credit-risk model from ITAI 4153: default probability, decision at the cost-tuned threshold, and a Shapley breakdown of why.">
+<title>Credit Risk · How the model decides</title>
+<meta name="description" content="A loan-default model you can use: pick an applicant and see how 450 trees, calibration and a threshold reach the decision. With full project documentation.">
 <link rel="icon" href="/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
 <style>
-/*
-  VOICE   a working ML tool: exact, plain, no decoration
-  IDEA    the /predict endpoint, with a face: request in, probability and reasons out
-  PICTURE the waterfall from a typical applicant to this one
-  COLOUR  site black and white; SHAP's red (raises risk) and blue (lowers it)
-  TYPE    Geist for words, Geist Mono for feature names and numbers
-*/
-:root{--ink:#0a0a0a;--mute:#737373;--rule:#e5e5e5;--soft:#f5f5f5;--up:#ff0051;--down:#008bfb}
+:root{--ink:#111113;--body:#4a4a52;--muted:#8e8e96;--line:#e7e7ea;--seg:#e3e3e7;--ind:67,76,214;--green:#2db36a;--red:#e5484d;--cw:min(880px,calc(100vw - 40px))}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;background:#fff;color:var(--ink);font:14px/1.5 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip}
+html{scroll-behavior:smooth}
+body{margin:0;color:var(--ink);font:15px/1.55 Inter,-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased;background:#efeff1;background-image:radial-gradient(#d6d6dc 1px,transparent 1.3px);background-size:16px 16px;overflow-x:clip}
 a{color:inherit}
-.mono{font-family:"Geist Mono",ui-monospace,monospace}
-.chip{display:inline-block;background:var(--ink);color:#fff;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:3px 7px;text-decoration:none;font-weight:500;line-height:1.4;border:0;font-family:inherit}
-.chip.grey{background:#bdbdbd}
-header{display:flex;justify-content:space-between;align-items:center;padding:18px 28px;gap:12px;flex-wrap:wrap}
-main{max-width:1240px;margin:0 auto;padding:12px 28px 48px}
-h1{font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-.02em;margin:0 0 4px}
-.sub{color:var(--mute);margin:0 0 24px;max-width:70ch}
-.label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0 0 10px;font-weight:500}
+.serif{font-family:Newsreader,Georgia,serif;font-weight:400;letter-spacing:-.015em}
+svg.i{width:16px;height:16px;flex:none}
+.wrap{width:var(--cw);margin:0 auto}
 
-.app{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);border:1px solid var(--ink)}
-form{padding:22px;border-right:1px solid var(--ink)}
-.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
-.presets button{font:inherit;font-size:12.5px;background:#fff;border:1px solid var(--rule);padding:6px 10px;cursor:pointer;color:var(--ink)}
-.presets button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:#fff}
-.f{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:4px 12px;padding:11px 0;border-top:1px solid var(--rule);align-items:center}
-.f label{font-size:12.5px;font-weight:500}
-.f .hint{grid-column:1/-1;color:var(--mute);font-size:12px;margin:0;display:flex;justify-content:space-between;gap:8px}
-.f input[type=number]{font:inherit;font-family:"Geist Mono",monospace;font-size:13px;width:100%;padding:7px 8px;border:1px solid var(--rule);background:#fff;color:var(--ink);text-align:right;border-radius:0}
-.f input[type=number]:disabled{color:#bbb;background:var(--soft)}
-.miss{display:inline-flex;gap:5px;align-items:center;cursor:pointer;white-space:nowrap}
-.miss input{accent-color:var(--ink);margin:0}
-.go{margin-top:18px;width:100%;font:inherit;font-weight:500;font-size:14px;background:var(--ink);color:#fff;border:0;padding:12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center}
-.go kbd{font-family:"Geist Mono",monospace;font-size:11px;color:#aaa}
+nav.top{display:flex;justify-content:space-between;align-items:center;padding:18px 0}
+nav.top .name{font-weight:500;text-decoration:none}
+nav.top .links{display:flex;gap:22px;color:var(--muted);font-size:14px}
+nav.top .links a{text-decoration:none}nav.top .links a:hover{color:var(--ink)}
 
-.out{padding:22px 26px;display:grid;gap:22px;align-content:start;transition:opacity .2s}
-.out.stale{opacity:.35}
-.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
-.prob{font-family:"Geist Mono",monospace;font-size:clamp(48px,6vw,72px);line-height:1;letter-spacing:-.04em;font-weight:500}
-.prob small{font-size:.32em;letter-spacing:0;color:var(--mute);margin-left:6px}
-.verdict{font-size:13px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;padding:9px 12px;border:1px solid var(--ink)}
-.verdict.review{background:var(--ink);color:#fff}
-.read{margin:8px 0 0;color:var(--mute);max-width:52ch}
-.meta{font-family:"Geist Mono",monospace;font-size:11.5px;color:var(--mute);text-align:right}
+.intro{padding:18px 0 22px;display:flex;justify-content:space-between;align-items:flex-end;gap:28px;flex-wrap:wrap}
+.intro .kicker{color:var(--muted);font-size:14px;margin:0 0 6px}
+.intro h1{font-size:clamp(40px,4.6vw,56px);line-height:1;margin:0 0 10px}
+.intro p.lead{margin:0;color:var(--body);font-size:16px;max-width:540px}
+.team{font-size:14px;color:var(--muted);margin:0;text-align:right;line-height:1.6}
+.av{display:flex}.av span{width:32px;height:32px;border-radius:50%;border:2px solid #efeff1;margin-left:-5px;display:grid;place-items:center;font-size:10px;font-weight:600;color:#fff}
+.av span:first-child{margin-left:0}
+.team b{color:var(--ink);font-weight:600}
 
-.wf{display:grid;gap:0}
-.wrow{display:grid;grid-template-columns:150px minmax(0,1fr) 62px;gap:12px;align-items:center;height:34px;border-top:1px solid var(--rule)}
-.wrow:last-child{border-bottom:1px solid var(--rule)}
-.wrow .n{font-family:"Geist Mono",monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wrow .n em{font-style:normal;color:var(--mute)}
-.wrow .v{font-family:"Geist Mono",monospace;font-size:12px;text-align:right;white-space:nowrap}
-.track{position:relative;height:100%}
-.track i{position:absolute;top:9px;height:16px}
-.track i.up{background:var(--up)}
-.track i.down{background:var(--down)}
-.track i.base{background:#d4d4d4}
-.track i.final{background:var(--ink)}
-.track .cut{position:absolute;top:0;bottom:0;border-left:1px dashed var(--ink)}
-.wfnote{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--mute)}
-.key{display:inline-flex;gap:14px}
-.key span{display:inline-flex;gap:5px;align-items:center}
-.key b{width:9px;height:9px;display:inline-block}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.tabs button{font:inherit;font-size:14px;border:1px solid transparent;background:none;color:var(--muted);padding:6px 12px;border-radius:9px;cursor:pointer}
+.tabs button[aria-pressed=true]{background:#fff;border-color:var(--line);color:var(--ink)}
 
-details{border-top:1px solid var(--rule);padding-top:12px}
-summary{cursor:pointer;font-size:12.5px;color:var(--mute)}
-pre{font-family:"Geist Mono",monospace;font-size:12px;background:var(--soft);padding:12px;margin:10px 0 0;overflow:auto;line-height:1.5}
+.rail{display:flex;gap:22px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px calc((100vw - var(--cw))/2) 24px;scrollbar-width:none;margin:0 calc(50% - 50vw)}
+.rail::-webkit-scrollbar{display:none}
+.card{flex:0 0 var(--cw);scroll-snap-align:center;background:#fff;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -18px rgba(0,0,0,.18);padding:24px 32px 26px;position:relative;overflow:hidden;cursor:pointer;transition:opacity .3s}
+.card.on{cursor:default}
+.card:not(.on){opacity:.55}
+.ctop{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:var(--muted)}
+.verdict{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink)}
+.verdict::before{content:"";width:8px;height:8px;border-radius:50%}
+.verdict.ok::before{background:var(--green)}.verdict.no::before{background:var(--red)}
+.wf{margin:18px 0 2px}
+.wfg{--lab:150px;position:relative;padding-left:var(--lab)}
+.wr{display:grid;grid-template-columns:150px minmax(0,1fr);margin-left:-150px;height:33px;align-items:center}
+.wl{font-size:14px;color:var(--body)}
+.wb{position:relative;height:100%}
+.wb i{position:absolute;top:8px;height:17px;border-radius:3px;transition:left .45s cubic-bezier(.2,.8,.2,1),width .45s cubic-bezier(.2,.8,.2,1)}
+.wb b{position:absolute;top:0;line-height:33px;font-size:13px;font-weight:500;color:var(--body);white-space:nowrap;font-variant-numeric:tabular-nums;transition:left .45s cubic-bezier(.2,.8,.2,1)}
+.wr.base i{background:#c9cbe0}.wr.up i{background:#ef8e91}.wr.down i{background:#7fd3a3}.wr.zero i{background:var(--seg)}
+.wr.fin{border-top:1px solid var(--line);margin-top:4px;height:42px}
+.wr.fin .wl{color:var(--ink);font-weight:600}.wr.fin i{top:10px;height:22px;background:rgb(var(--ind))}.wr.fin.no i{background:var(--red)}.wr.fin b{line-height:42px;color:var(--ink);font-size:15px;font-weight:600}
+.wr.up b{color:#d13438}.wr.down b{color:#1f9d55}
+.cutl{position:absolute;top:-22px;bottom:22px;border-left:1.5px dashed #b9b9c2;z-index:1;pointer-events:none}
+.cutl em{position:absolute;top:0;left:6px;font-style:normal;font-size:12px;color:var(--muted);white-space:nowrap}
+.wax{display:grid;grid-template-columns:150px minmax(0,1fr);margin-left:-150px;height:22px}
+.tk{position:relative;font-size:12px;color:var(--muted)}.tk span{position:absolute;transform:translateX(-50%);top:4px}.tk span:first-child{transform:none}.tk span:last-child{transform:translateX(-100%)}
+.tlink{font:inherit;font-size:14px;display:inline-flex;align-items:center;gap:8px;background:none;border:0;color:var(--body);cursor:pointer;padding:0}
+.tlink:hover{color:var(--ink)}
+.trow{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:14px}
+.trow h3{font-size:36px;line-height:1.1;margin:0}
+.risk{display:flex;align-items:center;gap:12px;color:var(--body);font-size:14px;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;padding:4px 9px;border-radius:5px;border:1px solid;font-variant-numeric:tabular-nums}
+.pill.ok{color:#1f9d55;background:#ecfaf1;border-color:#c9efd7}.pill.no{color:#d13438;background:#fdf0f0;border-color:#f6d0d1}
+.desc{color:var(--body);margin:6px 0 0;max-width:640px;font-size:15px}
+.frow{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:16px}
+.verdict{display:flex;align-items:center;gap:10px;color:var(--body);font-size:14px}
+.verdict b{color:var(--ink);font-weight:600}
+.black{font:inherit;font-size:14px;display:inline-flex;align-items:center;gap:10px;padding:11px 20px;background:#0c0c0e;color:#fff;border:0;border-radius:5px;cursor:pointer}
 
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--ink);border-top:0}
-.stat{padding:16px 22px;border-right:1px solid var(--rule)}
-.stat:last-child{border-right:0}
-.stat b{display:block;font-family:"Geist Mono",monospace;font-size:24px;font-weight:500;letter-spacing:-.02em;margin:2px 0 2px}
-.stat p{margin:0;color:var(--mute);font-size:12.5px}
-.fine{color:var(--mute);font-size:12.5px;max-width:90ch;margin:18px 0 0}
-:focus-visible{outline:2px solid var(--down);outline-offset:1px}
+.panel{background:#fff;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -18px rgba(0,0,0,.18);padding:32px 34px;display:none;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr);gap:36px;margin-bottom:10px}
+.panel.open{display:grid}
+.panel h4{font-size:24px;margin:0 0 4px}
+.panel .sub{color:var(--muted);font-size:14px;margin:0 0 20px}
+.field{margin-bottom:16px}
+.fl{display:flex;justify-content:space-between;font-size:14px}
+.fl output{color:var(--body);font-variant-numeric:tabular-nums}
+.fr{display:flex;align-items:center;gap:12px;margin-top:4px}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:20px;background:transparent;margin:0;cursor:pointer;--fill:50%}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:9px;background:linear-gradient(90deg,rgb(var(--ind)) var(--fill),var(--seg) var(--fill))}
+input[type=range]::-moz-range-track{height:3px;background:var(--seg)}
+input[type=range]::-moz-range-progress{height:3px;background:rgb(var(--ind))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.14),0 1px 3px rgba(0,0,0,.2);margin-top:-6px}
+input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:#fff;border:0;box-shadow:0 0 0 1px rgba(0,0,0,.14),0 1px 3px rgba(0,0,0,.2)}
+input[type=range]:disabled{opacity:.3}
+.na{font-size:13px;color:var(--muted);display:inline-flex;gap:5px;align-items:center;cursor:pointer}
+.na input{accent-color:rgb(var(--ind));margin:0}
+.tnav{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:14px;color:var(--body)}
+.tnav button{font:inherit;width:30px;height:30px;border-radius:5px;border:1px solid var(--line);background:#fff;cursor:pointer}
+.tpath{font-size:14px;line-height:1.9;color:var(--body)}
+.tpath div{padding-left:14px;position:relative}.tpath div::before{content:"";position:absolute;left:0;top:12px;width:5px;height:5px;border-radius:50%;background:rgba(var(--ind),.5)}
+.tpath .leaf{color:var(--ink);font-weight:500}
+.zsum{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);font-size:14px;color:var(--body);display:flex;justify-content:space-between}
+.zsum b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+#calchart{width:100%;height:auto;display:block}
+#calchart text{font:11px Inter,sans-serif;fill:var(--muted)}
 
-@media (max-width:900px){
-  .app{grid-template-columns:minmax(0,1fr)}
-  form{border-right:0;border-bottom:1px solid var(--ink)}
-  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .stat:nth-child(2){border-right:0}.stat:nth-child(-n+2){border-bottom:1px solid var(--rule)}
+.docs{background:#fff;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -18px rgba(0,0,0,.18);margin:36px auto 0;display:grid;grid-template-columns:230px minmax(0,1fr);scroll-margin-top:16px;min-height:640px}
+.dnav{border-right:1px solid var(--line);padding:28px 14px}
+.dnav p{font-family:Newsreader,Georgia,serif;font-size:22px;margin:0 10px 14px}
+.dnav button{display:flex;gap:10px;width:100%;text-align:left;font:inherit;font-size:14px;color:var(--body);background:none;border:0;border-radius:5px;padding:7px 10px;cursor:pointer}
+.dnav button span{color:#b4b4bb;font-variant-numeric:tabular-nums;width:16px;flex:none}
+.dnav button:hover{background:#f6f6f7}
+.dnav button[aria-current=true]{background:#f1f1fb;color:rgb(var(--ind));font-weight:500}.dnav button[aria-current=true] span{color:rgb(var(--ind))}
+.dbody{padding:40px 56px 36px}
+.dsec{display:none;max-width:680px}.dsec.on{display:block}
+.dpager{display:flex;justify-content:space-between;gap:16px;margin-top:36px;padding-top:18px;border-top:1px solid var(--line);max-width:680px}
+.dpager button{font:inherit;font-size:14px;background:none;border:0;padding:0;cursor:pointer;color:var(--muted);text-align:left}
+.dpager button b{display:block;color:var(--ink);font-weight:500;font-size:15px}
+.dpager button:last-child{text-align:right;margin-left:auto}
+.dpager button:hover b{color:rgb(var(--ind))}
+.docs .toc{display:none}
+.docs h2{font-family:Newsreader,Georgia,serif;font-weight:400;letter-spacing:-.015em;font-size:36px;line-height:1.15;margin:0 0 14px}
+.docs p,.docs li{font-size:16.5px;line-height:1.72;color:var(--body)}
+.docs b{color:var(--ink);font-weight:600}
+.docs ul{padding-left:20px}.docs li{margin-bottom:6px}
+.docs .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.85em}
+.docs figure{margin:30px auto}
+.docs figure img,.docs figure svg{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:6px}
+.docs figcaption{font-size:14px;color:var(--muted);margin-top:10px}
+.kv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:30px auto}
+.kv div{border:1px solid var(--line);border-radius:6px;padding:16px}
+.kv b{display:block;font-family:Newsreader,Georgia,serif;font-weight:400;font-size:32px;line-height:1.1}
+.kv span{font-size:13px;color:var(--muted);line-height:1.4;display:block;margin-top:6px}
+.toc{columns:2;column-gap:32px;margin-top:26px;padding:20px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.toc a{display:block;font-size:15px;color:var(--body);text-decoration:none;padding:4px 0}.toc a:hover{color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:22px auto}
+th,td{text-align:left;padding:11px 12px 11px 0;border-bottom:1px solid var(--line);vertical-align:top;color:var(--body)}
+th{font-weight:500;color:var(--muted);font-size:13px}
+td.mono{font-variant-numeric:tabular-nums;color:var(--ink)}
+.note{border:1px solid var(--line);border-left:3px solid rgb(var(--ind));border-radius:6px;padding:20px 22px;margin:28px auto}
+.note p{margin:0}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:22px auto;font-size:14px}
+.flow span{border:1px solid var(--line);border-radius:5px;padding:5px 11px;color:var(--body)}
+.flow em{font-style:normal;color:#c4c4c8}
+footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:14px;padding:30px 0 60px}
+
+@media (max-width:760px){
+  .card{padding:22px 20px 24px}
+  .wfg{--lab:112px}.wr,.wax{grid-template-columns:112px minmax(0,1fr);margin-left:-112px}.wl{font-size:13px}.team{text-align:left}
+  .trow{flex-direction:column;align-items:flex-start;gap:8px}.trow h3{font-size:34px}
+  .panel{grid-template-columns:minmax(0,1fr);padding:24px 20px}
+  .docs{grid-template-columns:minmax(0,1fr)}.dnav{border-right:0;border-bottom:1px solid var(--line);padding:14px;display:flex;overflow-x:auto;gap:4px;scrollbar-width:none}.dnav p{display:none}.dnav button{width:auto;white-space:nowrap;flex:none}.dbody{padding:28px 20px}.kv{grid-template-columns:repeat(2,minmax(0,1fr))}.toc{columns:1}
 }
-@media (max-width:520px){
-  header,main{padding-left:16px;padding-right:16px}
-  form,.out{padding:18px 16px}
-  .wrow{grid-template-columns:108px minmax(0,1fr) 54px;gap:8px}
-}
-body.demo .out{transition:none}
-body.demo .fine,body.demo details{display:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
-<header>
-  <a class="chip" href="/work/credit-risk/">← Credit Risk</a>
-  <span><span class="chip">Predict</span> <span class="chip grey">ITAI 4153</span></span>
-</header>
-<main>
-  <h1>Loan default risk</h1>
-  <p class="sub">Our calibrated gradient-boosting model (450 trees, five features), exported from scikit-learn and running in your browser. It returns the same probability as our FastAPI <span class="mono">/predict</span> endpoint on Cloud Run.</p>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.4"/></symbol>
+<symbol id="i-exp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+<symbol id="i-up-unused" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l6 6 4-4 8 8M15 17h6v-6"/></symbol>
+</defs></svg>
 
-  <div class="app">
-    <form id="form" autocomplete="off">
-      <p class="label">Applicant</p>
-      <div class="presets" id="presets"></div>
-      <div id="fields"></div>
-      <button class="go" type="submit">Predict <kbd>↵ Enter</kbd></button>
-    </form>
+<div class="wrap">
+  <nav class="top"><a class="name" href="/work/credit-risk/">Ali Chaaraoui</a><div class="links"><a href="#model">Model</a><a href="#docs">Documentation</a><a href="/work/credit-risk/">Write-up</a></div></nav>
+  <header class="intro">
+    <div>
+      <p class="kicker">Machine learning · ITAI 4153 · Fall 2026</p>
+      <h1 class="serif">Credit Risk</h1>
+      <p class="lead">A loan-default model, trained, deployed and monitored on Google Cloud. Each card runs the real model in your browser and shows how it reaches its decision.</p>
+    </div>
+    <p class="team">Built with Timothy Lin, Addison<br>and Alexis Arenas-Villalba</p>
+  </header>
+  <div class="tabs" id="tabs" role="group" aria-label="Example applicant"></div>
+</div>
 
-    <section class="out stale" id="out" aria-live="polite">
-      <div class="head">
-        <div>
-          <p class="label">Probability of default</p>
-          <div class="prob" id="prob">—</div>
-          <p class="read" id="read">Fill in an applicant and press Predict.</p>
-        </div>
-        <div>
-          <div class="verdict" id="verdict">—</div>
-          <p class="meta" id="meta"></p>
-        </div>
-      </div>
-
-      <div>
-        <p class="label">Why: Shapley contributions</p>
-        <div class="wf" id="wf"></div>
-        <div class="wfnote">
-          <span class="key"><span><b style="background:var(--up)"></b>raises risk</span><span><b style="background:var(--down)"></b>lowers risk</span><span><b style="border-left:1px dashed var(--ink)"></b>threshold 0.075</span></span>
-          <span>Exact Shapley values against a median applicant (32 model calls)</span>
-        </div>
-      </div>
-
-      <details>
-        <summary>Request and response</summary>
-        <pre id="io"></pre>
-      </details>
-    </section>
+<section id="model" class="wrap">
+  <div class="rail" id="rail"></div>
+  <div class="panel" id="panel">
+    <div><h4 class="serif">Edit the applicant</h4><p class="sub">The five inputs the model uses.</p><div id="fields"></div></div>
+    <div><h4 class="serif">Inside one tree</h4><p class="sub">The path this applicant takes, then the score from all 450.</p>
+      <div class="tnav"><button type="button" id="tprev" aria-label="Previous tree">‹</button><button type="button" id="tnext" aria-label="Next tree">›</button><span id="tname"></span></div>
+      <div class="tpath" id="tpath"></div>
+      <div class="zsum"><span>Raw score from 450 trees</span><b id="z"></b></div>
+    </div>
+    <div><h4 class="serif">Calibration</h4><p class="sub">The raw score becomes a real probability.</p><svg id="calchart" viewBox="0 0 300 220"></svg></div>
   </div>
+</section>
 
-  <div class="stats">
-    <div class="stat"><p class="label">ROC-AUC</p><b>0.72</b><p>on 1,000 held-out applicants</p></div>
-    <div class="stat"><p class="label">Defaulters caught</p><b>57 / 81</b><p>sent for review, not approved</p></div>
-    <div class="stat"><p class="label">Default rate, approved</p><b>8.1% → 4.0%</b><p>versus approving everyone</p></div>
-    <div class="stat"><p class="label">Latency</p><b>76 ms</b><p>p95 on Cloud Run</p></div>
-  </div>
-  <p class="fine">Trained on the Kaggle Home Credit data. The threshold is 0.075, not 0.5, because approving a defaulter was costed at ten times turning away a good applicant; at 0.5 the model approves everyone. "Review" sends the file to a person: the model never rejects anyone on its own. The example applicants are made up; no real applicant data is on this page.</p>
-</main>
+<div class="wrap">
+<article class="docs" id="docs">
+<h2>About this project</h2>
+<p>A lender has to decide on a loan before it knows whether the applicant will repay. Over seven weeks, a team of four built a model that estimates that risk. We deployed it as a live API on Google Cloud, and gave it an hourly check on its own inputs that can trigger retraining. The cards above run the trained model itself, exported tree by tree from scikit-learn, so every number on it is real.</p>
+<div class="kv">
+  <div><b>0.72</b><span>ROC-AUC on 1,000 held-out applicants</span></div>
+  <div><b>57/81</b><span>defaulters caught at the 7.5% threshold</span></div>
+  <div><b>4.0%</b><span>default rate among approved loans, from 8.1%</span></div>
+  <div><b>76 ms</b><span>p95 latency of the live API</span></div>
+</div>
+<nav class="toc">
+  <a href="#problem">1. The problem</a><a href="#data">2. Data</a><a href="#features">3. Features: 164 down to 5</a><a href="#model">4. Model and training</a><a href="#threshold">5. Calibration and the threshold</a><a href="#explain">6. Explaining a decision</a><a href="#fairness">7. Fairness check</a><a href="#api">8. The API</a><a href="#deploy">9. Deployment</a><a href="#tests">10. Tests and CI</a><a href="#monitoring">11. Drift monitoring</a><a href="#retrain">12. Automatic retraining</a><a href="#mine">13. What I built</a><a href="#limits">14. Limitations</a>
+</nav>
+
+<h2 id="problem">1. The problem</h2>
+<p>The target is "payment difficulties": an applicant who paid late on one of their first instalments. About 8% of applicants have that outcome. Accuracy is useless here: predicting "nobody defaults" scores 91.9%. So we used ROC-AUC, PR-AUC, KS and, most importantly, <b>expected cost per applicant</b>.</p>
+<p>The two mistakes do not cost the same. We costed approving someone who defaults at <b>10</b>, and turning away someone who would have repaid at <b>1</b>. The threshold is chosen to minimise that cost, not to maximise accuracy.</p>
+
+<h2 id="data">2. Data</h2>
+<p>We used the Kaggle Home Credit Default Risk data. That is 307,511 applications plus six linked tables of credit history: bureau records, previous applications, instalments, card balances and cash loans. We sampled 5,000 applicants, stratified by outcome, keeping their full linked history (about 650,000 child rows). One fixed split was used throughout: 4,000 for training and 1,000 for validation, both with an 8.1% default rate. The validation set was only used for reporting, never for choosing settings.</p>
+<ul>
+  <li><b>Missing data is the norm.</b> 48 of 122 application columns are more than half empty.</li>
+  <li><b>A hidden sentinel.</b> <span class="mono">DAYS_EMPLOYED = 365243</span> marks pensioners and the unemployed (18% of applicants). It looks like a real value, so we replaced it with a missing value plus a flag.</li>
+  <li><b>Leakage checks.</b> Every time-based column in every source table was checked to come from before the application date, and each engineered feature was judged "known at application time". Imputers and scalers sit inside the scikit-learn pipeline, so they are fitted on training data only.</li>
+</ul>
+
+<h2 id="features">3. Features: 164 down to 5</h2>
+<p>We engineered 42 aggregate features from the history tables (such as late-payment counts and credit utilisation), plus four ratio features. Together with the application columns that made 164 candidates. Adding each history table moved validation AUC from 0.710 to 0.731, but every step was within noise.</p>
+<p>Then we pruned, ranking features inside each cross-validation fold so nothing leaked from the held-out part. We kept the <b>fewest</b> features whose CV AUC was within one standard deviation of the best: five features scored 0.735, against 0.747 for all 164. The small model is easier to explain and monitor, and it fixed two model tests that the 164-feature model failed (gender invariance and income monotonicity).</p>
+<table>
+  <tr><th>Feature</th><th>What it is</th><th>Missing in training</th></tr>
+  <tr><td class="mono">EXT_SOURCE_1, _2, _3</td><td>Normalised credit scores from three outside data providers. They are the strongest signals, but they are opaque.</td><td>57% · 0.2% · 20%</td></tr>
+  <tr><td class="mono">DAYS_EMPLOYED</td><td>Days in the current job before the application (negative).</td><td>18%</td></tr>
+  <tr><td class="mono">OWN_CAR_AGE</td><td>Age of the applicant's car in years. Missing means no car.</td><td>66%</td></tr>
+</table>
+
+<h2 id="model">4. Model and training</h2>
+<p>Every experiment used 5-fold stratified cross-validation on the same 4,000 applicants and was logged in MLflow. Plain logistic regression was a strong baseline (CV AUC 0.723). An unlimited decision tree overfit badly (train 1.000, CV 0.539). Boosting variations on class weights, undersampling and regularisation all landed within cross-validation noise of each other.</p>
+<p>The final model is scikit-learn's <b>HistGradientBoostingClassifier</b>, tuned with Optuna over 30 trials: 450 trees of at most 7 leaves, learning rate 0.010, at least 156 applicants per leaf. The model is registered in MLflow as <span class="mono">credit-risk@staging</span>, version 1.</p>
+<table>
+  <tr><th>Metric (validation, 1,000 applicants)</th><th>Value</th></tr>
+  <tr><td>ROC-AUC</td><td class="mono">0.7225 &nbsp;[95% CI 0.662 – 0.782]</td></tr>
+  <tr><td>PR-AUC</td><td class="mono">0.204 &nbsp;(base rate 0.081)</td></tr>
+  <tr><td>KS statistic</td><td class="mono">0.359</td></tr>
+  <tr><td>Brier score</td><td class="mono">0.0700</td></tr>
+</table>
+<figure><svg id="docroc" viewBox="0 0 400 300"></svg><figcaption>ROC curve on the validation set. The dashed line is a random guess.</figcaption></figure>
+
+<h2 id="threshold">5. Calibration and the threshold</h2>
+<p>Raw boosting scores rank applicants well, but they are not probabilities. An <b>isotonic regression</b> fitted on out-of-fold scores maps each raw score to a real default rate. Press Expand on any applicant to see this curve and where they land on it. After calibration, the average prediction is 8.1%, matching the true default rate.</p>
+<figure><img src="img/03-calibration.png" alt="Reliability diagram: predicted against observed default rates" loading="lazy"><figcaption>Predicted against observed default rates on validation.</figcaption></figure>
+<p>With costs of 10 to 1, theory puts the threshold near 9%. Minimising cost on calibrated training scores gave <b>7.5%</b>. On validation:</p>
+<table>
+  <tr><th>Policy</th><th>Cost per applicant</th><th>Defaulters approved</th></tr>
+  <tr><td>Model at 7.5%</td><td class="mono">0.576</td><td class="mono">24 of 81</td></tr>
+  <tr><td>Usual 0.5 cutoff (approves everyone)</td><td class="mono">0.810</td><td class="mono">81 of 81</td></tr>
+  <tr><td>Reject everyone</td><td class="mono">0.919</td><td class="mono">0</td></tr>
+</table>
+<p>The price of this saving is that 39% of applicants are declined, though only 8% would have defaulted. That trade-off is a business decision, and it is written down as one.</p>
+
+<h2 id="explain">6. Explaining a decision</h2>
+<p>Across all applicants, the external scores carry most of the weight. This is the global SHAP ranking:</p>
+<figure><img src="img/02-shap.png" alt="SHAP global importance for the five features" loading="lazy"><figcaption>Mean absolute SHAP value per feature: EXT_SOURCE_2 0.36, EXT_SOURCE_3 0.33, DAYS_EMPLOYED 0.29, EXT_SOURCE_1 0.29, OWN_CAR_AGE 0.18.</figcaption></figure>
+<p>For one applicant, the bars on each card are <b>exact Shapley values</b>. With only five inputs, the browser can evaluate the model on all 32 combinations of "this applicant's value" and "a typical applicant's value", so no sampling or approximation is needed. The project also produces plain-language reason codes, such as "EXT_SOURCE_2 is 0.34 against a typical 0.56". Notably, "score is missing" is often a reason, and an applicant cannot fix it.</p>
+
+<h2 id="fairness">7. Fairness check</h2>
+<p>Gender and age are not model inputs, but we measured outcomes by group on validation, with 95% confidence intervals.</p>
+<table>
+  <tr><th>Group</th><th>Approval rate</th><th>Good payers wrongly declined</th></tr>
+  <tr><td>Women (669)</td><td class="mono">64.4%</td><td class="mono">33.6%</td></tr>
+  <tr><td>Men (331)</td><td class="mono">53.2%</td><td class="mono">43.1%</td></tr>
+  <tr><td>Age 18–29 (143)</td><td class="mono">29.4%</td><td class="mono">67.7%</td></tr>
+  <tr><td>Age 60+ (124)</td><td class="mono">83.9%</td><td class="mono">15.3%</td></tr>
+</table>
+<p>The age gap is real: the intervals do not overlap. About two in three young applicants who would have repaid are declined, against one in seven of the oldest. The five features also predict gender with AUC 0.69, so they act as proxies. <b>Our recommendation was not to use version 1 for real lending</b> without a fair-lending (ECOA / Reg B) review.</p>
+
+<h2 id="api">8. The API</h2>
+<p>A FastAPI service serves the model. Expensive history aggregates are precomputed in batch into a feature store. The API looks up an applicant's features by ID, scores them, and returns the decision online.</p>
+<table>
+  <tr><th>Endpoint</th><th>Returns</th></tr>
+  <tr><td class="mono">GET /health</td><td class="mono">{"status":"ok","model_loaded":true,"model_version":"1"}</td></tr>
+  <tr><td class="mono">GET /model-info</td><td>version, threshold 0.075, 5 features, validation AUC, data version</td></tr>
+  <tr><td class="mono">POST /predict</td><td class="mono">{"SK_ID_CURR":100030} → {"probability":0.0337,"decision":"approve","threshold":0.075}</td></tr>
+</table>
+<p>Requests are validated with Pydantic. Misspelled fields, non-positive values and text all return 422, an unknown applicant returns 404, and a missing model returns 503. Every prediction writes one structured JSON log line (request ID, features, probability, decision), and logging can never break a prediction.</p>
+
+<h2 id="deploy">9. Deployment</h2>
+<div class="flow"><span>Docker image (python:3.12-slim, non-root)</span><em>→</em><span>Artifact Registry</span><em>→</em><span>Cloud Run, 0–2 instances, 1 GiB</span><em>→</em><span>model pulled from a private bucket at start-up</span></div>
+<p>The service account can only read the model bucket. Scaling to zero keeps the idle cost at $0, and a maximum of two instances caps spending. Measured from Charlotte to the us-central1 region over 100 requests with 0 errors, latency was <b>p50 68 ms and p95 76 ms</b>. Rolling back means pointing one environment variable at an older model folder, which we practised.</p>
+
+<h2 id="tests">10. Tests and CI</h2>
+<p>Every pull request to <span class="mono">main</span> runs a Cloud Build trigger, and branch protection blocks the merge unless it passes. The steps are install, lint with ruff, run pytest, then a <b>quality gate</b>: AUC of at least 0.70, cost under a ceiling, AUC no more than 0.051 below the registered model, and zero failing model tests.</p>
+<ul>
+  <li><b>Unit tests:</b> aggregates use only the applicant's own credits, ignore row order, keep applicants with no history, and never produce infinite ratios.</li>
+  <li><b>Data tests:</b> one row per applicant, schema, value ranges, missing-value limits, and a default rate between 6% and 10%.</li>
+  <li><b>Model tests:</b> a minimum AUC; scores that don't change with application weekday or gender; and higher income never raising risk.</li>
+  <li><b>API tests:</b> 15 endpoint tests and 8 logging tests.</li>
+</ul>
+<p>To show the gate working, we opened a pull request with a deliberately broken model (one boosting round). The gate failed it, and it could not be merged.</p>
+
+<h2 id="monitoring">11. Drift monitoring</h2>
+<div class="flow"><span>prediction logs</span><em>→</em><span>Cloud Scheduler, hourly</span><em>→</em><span>drift-check function</span><em>→</em><span>PSI per input + missing share</span><em>→</em><span>alert in Cloud Logging</span><em>→</em><span>retrain trigger</span></div>
+<p>Each hour, a function compares the last 60 minutes of live inputs with the training data. It computes the population stability index (PSI) over 10 bins plus <b>a separate bin for missing values</b>. Above 0.25, or a 10-point rise in missing values, raises an alert, with a 6-hour cooldown.</p>
+<figure><img src="img/01-drift.png" alt="Per-feature PSI for a live batch" loading="lazy"><figcaption>Batch 2 of live traffic: one input drifted, the rest did not.</figcaption></figure>
+<div class="note"><p><b>The drift we caught.</b> In the second batch of live traffic, <span class="mono">EXT_SOURCE_3</span> went missing for 54% of applicants instead of 20%: one data source had gone quiet. Its PSI was 0.54. Yet the model's score distribution barely moved (PSI 0.008), and a standard KS test on the values missed it entirely (p = 0.64). When the true outcomes arrived later, that batch's default rate was 16.1%, but the model had predicted 8.8%. Watching only the outputs, we would have said everything was fine.</p></div>
+
+<h2 id="retrain">12. Automatic retraining</h2>
+<p>An alert starts a three-step Cloud Build pipeline. Step one copies the training data and finds the serving model's folder. Step two trains a challenger on the training data plus the newly labelled production data, then runs the model tests and the quality gate. Step three deploys the challenger, but only if it wins.</p>
+<p>In our run, the challenger matched the serving model on AUC (0.722 against 0.722) and cost slightly less (0.566 against 0.576), but it failed the gate's cost ceiling. <b>Version 1 kept serving.</b> We learned the ceiling should be relative to the serving model rather than a fixed number, and that retraining cannot fix a broken data feed.</p>
+
+<h2 id="mine">13. What I built</h2>
+<ul>
+  <li><b>Data pipeline:</b> repository setup, data loading and the fixed split, cleaning (including the <span class="mono">DAYS_EMPLOYED</span> sentinel), the feature pipeline with validation, and the leakage table.</li>
+  <li><b>Modelling:</b> the regularised boosting variation, a fix to undersampling, and re-running tuning and threshold selection end to end.</li>
+  <li><b>Tests and CI:</b> the unit, data and model tests, the test findings, and connecting the Cloud Build trigger that gates every merge.</li>
+  <li><b>Deployment:</b> the live Cloud Run service, latency measurement, the API design note and API documentation, and the feature lookup.</li>
+  <li><b>Monitoring:</b> the drift report from live logs, the drift reference (watching only the model's real inputs), and the monitoring report.</li>
+  <li><b>Retraining:</b> fixing the Cloud Build retrain pipeline. Its first step called <span class="mono">python3</span>, which isn't in the slim Cloud SDK image, so I rewrote it in plain shell. I also presented the drift alert in the final demo.</li>
+</ul>
+<p>The lesson I keep: <b>a model's outputs can look healthy while its inputs are broken</b>. Monitor the inputs, and count missing values as drift. And test every pipeline step in the exact image it will run in.</p>
+
+<h2 id="limits">14. Limitations</h2>
+<ul>
+  <li>Only 81 defaulters in validation, so the AUC interval is about 0.12 wide. We cannot claim to beat the logistic baseline.</li>
+  <li>Tuning, feature selection and the threshold all used the same 4,000 training applicants, so cross-validation numbers are optimistic.</li>
+  <li>The 10-to-1 cost ratio is an assumption. It ignores loan size and how many files a review team can handle.</li>
+  <li>Three of the five inputs are opaque external scores. When one goes missing, the model quietly fills in a value.</li>
+  <li>The age and gender gaps above, and there is no live fairness monitoring yet.</li>
+  <li>This page uses made-up example applicants. No real applicant data is shown.</li>
+</ul>
+
+</article>
+<footer><span>Ali Chaaraoui, with Timothy Lin, Addison and Alexis Arenas-Villalba</span><a href="/work/credit-risk/">Back to the write-up</a></footer>
+</div>
 
 <script>
 {
+const NAMES=['DAYS_EMPLOYED','OWN_CAR_AGE','EXT_SOURCE_1','EXT_SOURCE_2','EXT_SOURCE_3'];
+const LABEL=['Years in job','Car age','Credit score A','Credit score B','Credit score C'];
 const FIELDS=[
-  {key:'EXT_SOURCE_3',idx:4,hint:'external credit score, 0–1',step:.01,min:0,max:1},
-  {key:'EXT_SOURCE_2',idx:3,hint:'external credit score, 0–1',step:.01,min:0,max:1},
-  {key:'EXT_SOURCE_1',idx:2,hint:'external credit score, 0–1',step:.01,min:0,max:1},
-  {key:'DAYS_EMPLOYED',idx:0,hint:'days in current job, negative',step:1,min:-20000,max:0},
-  {key:'OWN_CAR_AGE',idx:1,hint:'age of car in years',step:1,min:0,max:70}
-];
-/* training medians, the reference applicant for the Shapley values */
+  {idx:4,min:0,max:1,step:.01},{idx:3,min:0,max:1,step:.01},{idx:2,min:0,max:1,step:.01},
+  {idx:0,min:0,max:30,step:.5,years:true},{idx:1,min:0,max:30,step:1}];
 const REF=[-1599.5,9,.4998,.5641,.5317];
-const PRESETS={
-  'Typical':{EXT_SOURCE_3:.53,EXT_SOURCE_2:.56,EXT_SOURCE_1:.5,DAYS_EMPLOYED:-1644,OWN_CAR_AGE:9},
-  'Strong':{EXT_SOURCE_3:.75,EXT_SOURCE_2:.72,EXT_SOURCE_1:.75,DAYS_EMPLOYED:-2922,OWN_CAR_AGE:3},
-  'Thin file':{EXT_SOURCE_3:null,EXT_SOURCE_2:.3,EXT_SOURCE_1:null,DAYS_EMPLOYED:-365,OWN_CAR_AGE:null},
-  'High risk':{EXT_SOURCE_3:.15,EXT_SOURCE_2:.15,EXT_SOURCE_1:.2,DAYS_EMPLOYED:-180,OWN_CAR_AGE:null}
-};
+const D=y=>-y*365.25;
+const BASE={'Typical':[D(4.5),9,.5,.56,.53],'Strong':[D(8),3,.75,.72,.75],'Thin file':[D(1),NaN,NaN,.3,NaN],'High risk':[D(.5),NaN,.2,.15,.15]};
+const APPS=Object.keys(BASE).map(n=>({name:n,x:BASE[n].slice()}));
 const CUT=.075;
-let M=null,preset='Typical';
+let M=null,active=2,tree=0;
 const $=id=>document.getElementById(id);
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const use=(id,c='i')=>`<svg class="${c}"><use href="#i-${id}"/></svg>`;
 
-function raw(x){let z=M.baseline;for(const t of M.trees){let i=0;while(t[i].length>1){const[f,thr,ml,l,r]=t[i];const v=x[f];i=Number.isNaN(v)?(ml?l:r):(v<=thr?l:r)}z+=t[i][0]}return z}
+const leafOf=(t,x)=>{let i=0;while(t[i].length>1){const[f,thr,ml,l,r]=t[i];const v=x[f];i=Number.isNaN(v)?(ml?l:r):(v<=thr?l:r)}return t[i][0]};
+const raw=x=>M.trees.reduce((a,t)=>a+leafOf(t,x),M.baseline);
 function cal(z){const X=M.iso_x,Y=M.iso_y;if(z<=X[0])return Y[0];if(z>=X[X.length-1])return Y[Y.length-1];let lo=0,hi=X.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(X[m]<=z)lo=m;else hi=m}return X[hi]===X[lo]?Y[lo]:Y[lo]+(Y[hi]-Y[lo])*(z-X[lo])/(X[hi]-X[lo])}
 const prob=x=>cal(raw(x));
+function shapley(x){const f=[];for(let m=0;m<32;m++)f[m]=prob(x.map((v,i)=>m>>i&1?v:REF[i]));const fa=[1,1,2,6,24,120],phi=[0,0,0,0,0];for(let i=0;i<5;i++)for(let m=0;m<32;m++){if(m>>i&1)continue;let s=0;for(let j=0;j<5;j++)s+=m>>j&1;phi[i]+=fa[s]*fa[4-s]/fa[5]*(f[m|1<<i]-f[m])}return phi}
 
-/* exact Shapley values: every subset of the 5 features takes this applicant's
-   values, the rest take the reference's; 2^5 = 32 model calls. */
-function shapley(x){
-  const n=5,f=new Array(1<<n);
-  for(let m=0;m<1<<n;m++)f[m]=prob(x.map((v,i)=>m>>i&1?v:REF[i]));
-  const fact=k=>k<2?1:k*fact(k-1),phi=new Array(n).fill(0);
-  for(let i=0;i<n;i++)for(let m=0;m<1<<n;m++){if(m>>i&1)continue;let s=0;for(let j=0;j<n;j++)s+=m>>j&1;phi[i]+=fact(s)*fact(n-s-1)/fact(n)*(f[m|1<<i]-f[m])}
-  return {phi,base:f[0],full:f[(1<<n)-1]};
-}
-
-function build(){
-  $('presets').innerHTML=Object.keys(PRESETS).map(k=>`<button type="button" data-p="${esc(k)}" aria-pressed="false">${esc(k)}</button>`).join('');
-  $('fields').innerHTML=FIELDS.map(f=>`<div class="f">
-    <label class="mono" for="in-${f.key}">${f.key}</label>
-    <input type="number" id="in-${f.key}" step="${f.step}" min="${f.min}" max="${f.max}">
-    <p class="hint"><span>${esc(f.hint)}</span><label class="miss"><input type="checkbox" id="na-${f.key}"> missing</label></p>
-  </div>`).join('');
-}
-function setInputs(s){
-  for(const f of FIELDS){const v=s[f.key];$('na-'+f.key).checked=v==null;const el=$('in-'+f.key);el.disabled=v==null;if(v!=null)el.value=v}
-  document.querySelectorAll('#presets button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===preset));
-}
-function readInputs(){
-  const s={};for(const f of FIELDS){const na=$('na-'+f.key).checked,v=parseFloat($('in-'+f.key).value);s[f.key]=na||Number.isNaN(v)?null:v}return s;
-}
-const toX=s=>{const x=new Array(5);for(const f of FIELDS)x[f.idx]=s[f.key]==null?NaN:s[f.key];return x};
-const fmtP=p=>p.toFixed(3);
-const pts=d=>(d>=0?'+':'−')+Math.abs(d).toFixed(3);
-
-function predict(){
-  if(!M)return;
-  const t0=performance.now();
-  const s=readInputs(),x=toX(s),p=prob(x),{phi,base}=shapley(x);
-  const ms=performance.now()-t0,review=p>=CUT;
-  $('out').classList.remove('stale');
-  $('prob').innerHTML=fmtP(p);
-  const v=$('verdict');v.textContent=review?'Send for review':'Approve';v.classList.toggle('review',review);
-  $('meta').textContent=ms.toFixed(1)+' ms in browser';
-  $('read').textContent=`About ${Math.max(1,Math.round(p*100))} in 100 applicants like this one default. `+(review?'Above the 0.075 threshold, so a person reviews the file.':'Below the 0.075 threshold.');
-  const rows=FIELDS.map(f=>({key:f.key,val:s[f.key],d:phi[f.idx]})).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d));
-  let hi=Math.max(base,p,CUT),c=base;for(const r of rows){c+=r.d;hi=Math.max(hi,c)}
-  const D=Math.max(.1,hi*1.12),X=v=>(v/D*100).toFixed(2)+'%';
-  let cum=base,html=`<div class="wrow"><span class="n">median applicant</span><span class="track"><i class="base" style="left:0;width:${X(base)}"></i><span class="cut" style="left:${X(CUT)}"></span></span><span class="v">${fmtP(base)}</span></div>`;
-  for(const r of rows){
-    const a=cum,b=cum+r.d;cum=b;const lo=Math.min(a,b),w=Math.max(Math.abs(r.d),D*.004);
-    html+=`<div class="wrow"><span class="n">${r.key} <em>= ${r.val==null?'NaN':r.val}</em></span><span class="track"><i class="${r.d>=0?'up':'down'}" style="left:${X(lo)};width:${X(w)}"></i><span class="cut" style="left:${X(CUT)}"></span></span><span class="v">${pts(r.d)}</span></div>`;
-  }
-  html+=`<div class="wrow"><span class="n"><b>this applicant</b></span><span class="track"><i class="final" style="left:0;width:${X(p)}"></i><span class="cut" style="left:${X(CUT)}"></span></span><span class="v"><b>${fmtP(p)}</b></span></div>`;
-  $('wf').innerHTML=html;
-  const req={};for(const f of FIELDS)req[f.key]=s[f.key];
-  $('io').textContent='POST /predict\n'+JSON.stringify(req,null,2)+'\n\n200 OK\n'+JSON.stringify({probability:+p.toFixed(4),threshold:CUT,decision:review?'REVIEW':'APPROVE'},null,2);
+function describe(x){
+  const y=-x[0]/365.25,job=y<1?`${Math.round(y*12)} months in the job`:`${+y.toFixed(1)} ${+y.toFixed(1)===1?'year':'years'} in the job`;
+  const car=Number.isNaN(x[1])?'no car':`a ${x[1]}-year-old car`;
+  const sc=[x[2],x[3],x[4]].filter(v=>!Number.isNaN(v)),miss=3-sc.length;
+  const avg=sc.length?(sc.reduce((a,b)=>a+b,0)/sc.length).toFixed(2):null;
+  const scores=miss===3?'no outside credit scores at all':miss?`${['','one','two'][miss]} of three outside credit scores missing, the rest averaging ${avg}`:`outside credit scores averaging ${avg}`;
+  return `${job[0].toUpperCase()+job.slice(1)}, ${car}, and ${scores}.`;
 }
 
-$('form').addEventListener('submit',e=>{e.preventDefault();predict();if(innerWidth<900)$('out').scrollIntoView({behavior:'smooth',block:'start'})});
-document.addEventListener('click',e=>{const b=e.target.closest('#presets button');if(!b)return;preset=b.dataset.p;setInputs(PRESETS[preset]);predict()});
-document.addEventListener('input',e=>{
-  if(e.target.id.startsWith('na-')){const k=e.target.id.slice(3);$('in-'+k).disabled=e.target.checked;if(!e.target.checked&&$('in-'+k).value==='')$('in-'+k).value=REF[FIELDS.find(f=>f.key===k).idx]}
-  preset='';document.querySelectorAll('#presets button').forEach(b=>b.setAttribute('aria-pressed','false'));
-  $('out').classList.add('stale');
+function cardHTML(a,i){return `<article class="card" data-i="${i}" aria-label="${a.name}">
+  <div class="ctop"><span class="num">Applicant ${i+1} of ${APPS.length}</span><span class="verdict"></span></div>
+  <div class="wf"></div>
+  <div class="trow"><h3 class="serif">${a.name}</h3><div class="risk">Chance of default <span class="pill"></span></div></div>
+  <p class="desc"></p>
+  <div class="frow"><button type="button" class="tlink copy">${use('link')}<span>Copy link</span></button><button type="button" class="black expand">${use('exp')}<span>Expand</span></button></div>
+</article>`}
+
+/* waterfall: start at the typical applicant, add each input's exact Shapley value, end at this applicant */
+function wfHTML(x,phi,p){
+  const base=prob(REF),no=p>=CUT,mx=Math.max(.3,Math.ceil((Math.max(p,base)+.04)*10)/10),X=v=>Math.max(0,Math.min(100,v/mx*100));
+  let cum=base;const rows=[{lab:'Typical applicant',a:0,b:base,c:'base',v:(base*100).toFixed(1)+'%'}];
+  [0,1,2,3,4].sort((u,v)=>Math.abs(phi[v])-Math.abs(phi[u])).forEach(k=>{const d=phi[k],a=cum;cum+=d;
+    rows.push({lab:LABEL[k],a:Math.min(a,cum),b:Math.max(a,cum),c:Math.abs(d)<.0005?'zero':d>0?'up':'down',v:Math.abs(d)<.0005?'no effect':(d>0?'+':'−')+Math.abs(d*100).toFixed(1)+' pts'})});
+  rows.push({lab:'This applicant',a:0,b:p,c:'fin '+(no?'no':'ok'),v:(p*100).toFixed(1)+'%'});
+  const ticks=[];const st=mx>.3||innerWidth<760?.2:.1;for(let t=0;t<=mx+1e-9;t+=st)ticks.push(`<span style="left:${X(t)}%">${Math.round(t*100)}%</span>`);
+  return `<div class="wfg"><div class="cutl" style="left:calc(var(--lab) + (100% - var(--lab)) * ${X(CUT)/100})"><em>7.5% threshold</em></div>${rows.map(r=>`<div class="wr ${r.c}"><span class="wl">${r.lab}</span><span class="wb"><i style="left:${X(r.a)}%;width:max(3px,${X(r.b)-X(r.a)}%)"></i><b style="left:calc(${X(r.b)}% + 10px)">${r.v}</b></span></div>`).join('')}<div class="wax"><span></span><span class="tk">${ticks.join('')}</span></div></div>`;
+}
+
+function renderCard(i){
+  const a=APPS[i],el=document.querySelector(`.card[data-i="${i}"]`),x=a.x,p=prob(x),phi=shapley(x),no=p>=CUT;
+  el.querySelector('.wf').innerHTML=wfHTML(x,phi,p);
+  const pl=el.querySelector('.pill');pl.className='pill '+(no?'no':'ok');pl.textContent=(p*100).toFixed(1)+'%';
+  el.querySelector('.desc').textContent=describe(x);
+  const vd=el.querySelector('.verdict');vd.className='verdict '+(no?'no':'ok');vd.textContent=no?'Reject':'Approve';
+}
+
+function buildFields(){
+  $('fields').innerHTML=FIELDS.map(f=>`<div class="field"><div class="fl"><label for="in-${f.idx}" title="${NAMES[f.idx]}">${LABEL[f.idx]}</label><output id="o-${f.idx}"></output></div>
+  <div class="fr"><input type="range" id="in-${f.idx}" min="${f.min}" max="${f.max}" step="${f.step}"><label class="na"><input type="checkbox" id="na-${f.idx}">Missing</label></div></div>`).join('');
+}
+function syncPanel(){
+  const x=APPS[active].x;
+  for(const f of FIELDS){const v=x[f.idx],miss=Number.isNaN(v),el=$('in-'+f.idx);$('na-'+f.idx).checked=miss;el.disabled=miss;
+    if(!miss)el.value=f.years?Math.round(-v/365.25*2)/2:v;
+    el.style.setProperty('--fill',miss?'0%':((el.value-f.min)/(f.max-f.min)*100)+'%');
+    const u=+el.value;$('o-'+f.idx).textContent=miss?'—':f.years||f.idx===1?u+(u===1?' yr':' yrs'):u.toFixed(2)}
+  const z=raw(x);$('z').textContent=z.toFixed(2);drawTree();drawCal(z,cal(z));
+}
+function drawTree(){
+  const x=APPS[active].x,t=M.trees[tree];let i=0,h='';
+  while(t[i].length>1){const[f,thr,ml,l,r]=t[i],v=x[f],miss=Number.isNaN(v),left=miss?ml:v<=thr;
+    const cond=miss?'is missing':f===0?(left?'at least ':'under ')+(Math.round(-thr/365.25*10)/10)+' yrs':(left?'≤ ':'> ')+(+thr.toFixed(3));
+    h+=`<div>${LABEL[f]} ${cond}</div>`;i=left?l:r}
+  const lv=t[i][0];h+=`<div class="leaf">Adds ${lv>0?'+':'−'}${Math.abs(lv).toFixed(4)} to the score</div>`;
+  $('tpath').innerHTML=h;$('tname').textContent=`Tree ${tree+1} of 450`;
+}
+function drawCal(z,p){
+  const X=M.iso_x,Y=M.iso_y,L=34,R=294,T=10,B=188,x0=-5.2,x1=0,ym=.4,sx=v=>L+(v-x0)/(x1-x0)*(R-L),sy=v=>B-v/ym*(B-T);
+  let s='';[0,.1,.2,.3,.4].forEach(t=>s+=`<line x1="${L}" x2="${R}" y1="${sy(t)}" y2="${sy(t)}" stroke="#f0f0f2"/><text x="${L-6}" y="${sy(t)+4}" text-anchor="end">${Math.round(t*100)}%</text>`);
+  s+=`<line x1="${L}" x2="${R}" y1="${sy(CUT)}" y2="${sy(CUT)}" stroke="#e5484d" stroke-dasharray="3 3" opacity=".6"/><text x="${R}" y="${sy(CUT)-5}" text-anchor="end" style="fill:#e5484d">threshold 7.5%</text>`;
+  s+=`<text x="${L}" y="${B+20}">low raw score</text><text x="${R}" y="${B+20}" text-anchor="end">high raw score</text>`;
+  s+=`<path d="${X.map((v,i)=>(i?'L':'M')+sx(v).toFixed(1)+' '+sy(Y[i]).toFixed(1)).join(' ')}" fill="none" stroke="rgb(67,76,214)" stroke-width="2" stroke-linejoin="round"/>`;
+  const cz=Math.max(x0,Math.min(x1,z));
+  s+=`<circle cx="${sx(cz)}" cy="${sy(p)}" r="6" fill="rgb(67,76,214)" stroke="#fff" stroke-width="2.5"/><text x="${sx(cz)-10}" y="${sy(p)-10}" text-anchor="end" style="fill:#111113;font-weight:500">${(p*100).toFixed(1)}%</text>`;
+  $('calchart').innerHTML=s;
+}
+
+function setActive(i,scroll){
+  active=i;
+  document.querySelectorAll('.card').forEach(c=>c.classList.toggle('on',+c.dataset.i===i));
+  document.querySelectorAll('#tabs button').forEach((b,k)=>b.setAttribute('aria-pressed',k===i));
+  if(scroll){const c=document.querySelector(`.card[data-i="${i}"]`),r=$('rail');r.scrollTo({left:c.offsetLeft-(r.clientWidth-c.clientWidth)/2,behavior:scroll==='jump'?'auto':'smooth'})}
+  if($('panel').classList.contains('open'))syncPanel();
+  document.querySelectorAll('.expand span').forEach((s,k)=>s.textContent=k===active&&$('panel').classList.contains('open')?'Close':'Expand');
+}
+
+function init(){
+  $('rail').innerHTML=APPS.map(cardHTML).join('');
+  $('tabs').innerHTML=APPS.map((a,i)=>`<button type="button">${a.name}</button>`).join('');
+  buildFields();
+  APPS.forEach((_,i)=>renderCard(i));
+  const q=new URLSearchParams(location.search).get('ex'),qi=APPS.findIndex(a=>a.name===q);
+  setActive(qi>=0?qi:2,'jump');
+  let tk=0;$('rail').addEventListener('scroll',()=>{cancelAnimationFrame(tk);tk=requestAnimationFrame(()=>{const r=$('rail'),mid=r.scrollLeft+r.clientWidth/2;let best=active,bd=1e9;document.querySelectorAll('.card').forEach(c=>{const d=Math.abs(c.offsetLeft+c.clientWidth/2-mid);if(d<bd){bd=d;best=+c.dataset.i}});if(best!==active)setActive(best)})});
+  addEventListener('resize',()=>setActive(active,'jump'));
+}
+document.addEventListener('click',e=>{
+  const tab=e.target.closest('#tabs button');if(tab){setActive([...tab.parentNode.children].indexOf(tab),true);return}
+  const card=e.target.closest('.card');if(!card)return;const i=+card.dataset.i;
+  if(i!==active){setActive(i,true);return}
+  if(e.target.closest('.copy')){const b=e.target.closest('.copy').querySelector('span');navigator.clipboard?.writeText(location.origin+location.pathname+'?ex='+encodeURIComponent(APPS[i].name)).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy link',1600)});return}
+  if(e.target.closest('.expand')){const p=$('panel');p.classList.toggle('open');setActive(i);if(p.classList.contains('open'))p.scrollIntoView({behavior:'smooth',block:'nearest'})}
 });
-
-/* ?demo&t=N renders frame N of a fixed sequence, for recording the clip. */
-const qs=new URLSearchParams(location.search);
-fetch('model.json').then(r=>r.json()).then(j=>{
-  M=j;build();
-  if(qs.has('demo')){
-    document.body.classList.add('demo');
-    const t=+qs.get('t')||0,order=['Typical','Thin file','High risk','Strong'];
-    preset=order[Math.min(3,Math.floor(t/30))];setInputs(PRESETS[preset]);predict();
-  }else{setInputs(PRESETS[preset]);predict()}
-}).catch(()=>{$('read').textContent='The model file did not load. Refresh to try again.'});
+document.addEventListener('input',e=>{
+  const m=(e.target.id||'').match(/^(in|na)-(\d)$/);if(!m)return;const k=+m[2],f=FIELDS.find(q=>q.idx===k),x=APPS[active].x;
+  if(m[1]==='na')x[k]=e.target.checked?NaN:REF[k];else x[k]=f.years?D(+e.target.value):+e.target.value;
+  renderCard(active);syncPanel();
+});
+$('tprev').onclick=()=>{tree=(tree+449)%450;drawTree()};
+$('tnext').onclick=()=>{tree=(tree+1)%450;drawTree()};
+const ROC=[[0,0],[.005,.074],[.013,.111],[.016,.111],[.038,.148],[.04,.148],[.072,.21],[.103,.346],[.111,.358],[.137,.407],[.14,.432],[.186,.481],[.244,.593],[.246,.605],[.366,.704],[.392,.728],[.436,.778],[.456,.778],[.471,.802],[.85,.951],[.859,.951],[.923,.975],[.97,1],[1,1]];
+(()=>{const L=46,R=384,T=14,B=256,X=v=>L+v*(R-L),Y=v=>B-v*(B-T);let g='';
+[0,.25,.5,.75,1].forEach(t=>g+=`<line x1="${L}" x2="${R}" y1="${Y(t)}" y2="${Y(t)}" stroke="#f0f0f2"/><text x="${L-8}" y="${Y(t)+4}" text-anchor="end" font-size="11" fill="#8e8e96">${t}</text><text x="${X(t)}" y="${B+16}" text-anchor="middle" font-size="11" fill="#8e8e96">${t}</text>`);
+const d=ROC.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join(' ');
+g+=`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="#d4d4d8" stroke-dasharray="4 4"/><path d="${d} L${X(1)} ${Y(0)} L${X(0)} ${Y(0)} Z" fill="#434cd6" fill-opacity=".07"/><path d="${d}" fill="none" stroke="#434cd6" stroke-width="2" stroke-linejoin="round"/><text x="${X(.6)}" y="${Y(.3)}" font-size="15" fill="#434cd6" font-family="Newsreader,serif">AUC 0.72</text><text x="${(L+R)/2}" y="292" text-anchor="middle" font-size="11" fill="#8e8e96">false positive rate</text><text x="12" y="${(T+B)/2}" text-anchor="middle" font-size="11" fill="#8e8e96" transform="rotate(-90 12 ${(T+B)/2})">true positive rate</text>`;
+document.getElementById('docroc').innerHTML=g})();
+fetch('model.json').then(r=>r.json()).then(j=>{M=j;init()}).catch(()=>{$('rail').innerHTML='<p>The model file did not load. Refresh to try again.</p>'});
 }
+</script>
+<script>
+(()=>{
+  const d=document.getElementById('docs'),secs=[];let cur=null;
+  [...d.children].forEach(k=>{if(k.tagName==='H2'){cur={id:k.id||'about',title:k.textContent.replace(/^\d+\.\s*/,''),els:[]};k.removeAttribute('id');secs.push(cur)}if(cur&&!k.classList.contains('toc'))cur.els.push(k)});
+  d.innerHTML='';
+  const nav=document.createElement('aside');nav.className='dnav';nav.innerHTML='<p>Documentation</p>'+secs.map((s,i)=>`<button type="button" data-i="${i}"><span>${i?i:'·'}</span>${s.title}</button>`).join('');
+  const body=document.createElement('div');body.className='dbody';
+  secs.forEach(s=>{const el=document.createElement('section');el.className='dsec';el.id=s.id;s.els.forEach(e=>el.appendChild(e));body.appendChild(el);s.el=el});
+  const pager=document.createElement('div');pager.className='dpager';body.appendChild(pager);
+  d.append(nav,body);
+  function show(i,scroll){
+    secs.forEach((s,k)=>s.el.classList.toggle('on',k===i));
+    nav.querySelectorAll('button').forEach((b,k)=>b.setAttribute('aria-current',k===i));
+    pager.innerHTML=(i>0?`<button type="button" data-i="${i-1}">Previous<b>${secs[i-1].title}</b></button>`:'')+(i<secs.length-1?`<button type="button" data-i="${i+1}">Next<b>${secs[i+1].title}</b></button>`:'');
+    if(scroll&&d.getBoundingClientRect().top<0)d.scrollIntoView({behavior:'smooth'});
+    nav.querySelector(`[data-i="${i}"]`).scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+  d.addEventListener('click',e=>{const b=e.target.closest('.dnav button,.dpager button');if(b){show(+b.dataset.i,true);history.replaceState(null,'','#'+secs[+b.dataset.i].id)}});
+  const h=location.hash.slice(1),hi=secs.findIndex(s=>s.id===h);show(hi>=0?hi:0);
+  if(hi>=0)addEventListener('load',()=>setTimeout(()=>d.scrollIntoView(),250));
+})();
 </script>
 </body>
 </html>
