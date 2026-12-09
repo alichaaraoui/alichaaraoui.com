@@ -5,8 +5,8 @@ category: software
 blurb: a loan-default model that watches itself
 order: 0.25
 href: /credit-risk/
-hero: 00-console.mp4
-card: 00-console.mp4
+hero: 00-card.png
+card: 00-card.png
 role: Data pipeline, tests, deployment, drift monitoring
 stack: Python, scikit-learn, MLflow, FastAPI, Cloud Run, Cloud Build
 status: ITAI 4153, Fall 2026
@@ -16,8 +16,9 @@ collaborators: Timothy Lin, Addison, Alexis Arenas-Villalba
 **A lender has to decide on every application before it knows who will
 repay.** We built a model that estimates the chance of trouble, deployed it
 as a live service, and made it check its own inputs every hour. You can
-[try the model](/credit-risk/): enter an applicant, press Predict, and get
-the default probability, the decision and the Shapley values behind it.
+[try the model](/credit-risk/): it runs in your browser on four sample
+applicants, shows the decision for each and the Shapley values behind it,
+and lets you change their inputs.
 
 ## What it does for a lender
 
