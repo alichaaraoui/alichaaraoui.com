@@ -377,6 +377,8 @@ async function readProject(slug) {
      figure in that spot of the prose instead of a gallery plate. */
   const FIGURE = /^!\[(.*)\]\(([^)]+)\)\s*$/;
   const inline = new Set();
+  /* The same figures as images, in reading order, for the archive wall. */
+  const figures = [];
   const lines = [];
   for (const line of content.split("\n")) {
     const m = FIGURE.exec(line.trim());
@@ -388,6 +390,7 @@ async function readProject(slug) {
     const img = await processMedia(slug, m[2], produced);
     if (!img) continue;
     inline.add(m[2]);
+    figures.push(img);
     const caption = m[1].trim();
     const alt = caption.replace(/[*_`]/g, "").replace(/"/g, "&quot;");
     // A clip referenced inline should still move; the still is only its poster.
@@ -498,6 +501,7 @@ async function readProject(slug) {
     ),
     card,
     gallery,
+    figures,
     sections: toSections(body),
   };
 }

@@ -66,6 +66,8 @@ export interface GeneratedProject {
   /** The app in use, for the software card grid. Frontmatter `card`. */
   card: Img | null;
   gallery: Img[];
+  /** Images placed in the prose as figures, in reading order. */
+  figures: Img[];
   sections: Section[];
 }
 

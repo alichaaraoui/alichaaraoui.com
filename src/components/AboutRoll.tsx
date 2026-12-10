@@ -72,8 +72,7 @@ export function AboutRoll() {
   const still = useReducedMotion();
   const time = useCharlotteTime();
 
-  /* The corner Ali is put away: he is already sitting in the middle of this
-     page. */
+  /* The page's own paper and ink. */
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.about = "";
@@ -127,24 +126,6 @@ export function AboutRoll() {
             </li>
           ))}
         </ul>
-      </section>
-
-      <section className="about-year" aria-label="Class of 2027">
-        <span className="about-num">
-          <motion.span {...rise(0.25)}>20</motion.span>
-        </span>
-        <motion.img
-          className="about-ali"
-          src="/ali/idle.webp"
-          alt="Drawing of Ali at a laptop"
-          {...fade(0.5)}
-        />
-        <span className="about-num about-num-right">
-          <motion.span {...rise(0.35)}>27</motion.span>
-        </span>
-        <motion.span className="about-and" {...fade(0.7)}>
-          Class of
-        </motion.span>
       </section>
 
       <motion.section className="about-cols" {...fade(0.6)}>
@@ -201,13 +182,6 @@ export function AboutRoll() {
           </p>
         </div>
 
-        <p className="about-statement">
-          Creative Technologist
-          <br />
-          Architectural Designer
-          <br />
-          Software &amp; AI Engineer
-        </p>
       </motion.section>
     </main>
   );
