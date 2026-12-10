@@ -28,7 +28,8 @@ export function CardGrid({ projects }: { projects: Project[] }) {
 /** What the window's title bar reads: the live address, else the slug. */
 const address = (p: Project) => {
   if (!p.href) return p.slug;
-  const url = new URL(p.href);
+  // A path on this site (`/credit-risk/`) reads as the site's own address.
+  const url = new URL(p.href, "https://alichaaraoui.com");
   return (url.host + url.pathname).replace(/\/$/, "");
 };
 
