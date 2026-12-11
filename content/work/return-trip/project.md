@@ -10,12 +10,12 @@ cover: cover.png
 card: 01-loops.mp4
 role: Frontend, maps and the planning layer
 stack: React, MapLibre, deck.gl, Flask, GPT-4o, Meridian TMS API
-status: Eranova Hackathon, 2026
+status: Winner, Eranova Hackathon, 2026
 collaborators: Ryan Teachman, Asher Wallen
 ---
 
-**Freight in a broker's system only flows one way, so trucks drive home
-empty.** Return Trip sits on top of Meridian, the brokerage's TMS, finds
+**Won the Eranova hackathon, 2026.** Freight in a broker's system only flows
+one way, so trucks drive home empty. Return Trip sits on top of Meridian, the brokerage's TMS, finds
 freight for the trip back, prices it, and puts it into Meridian with a person
 in control.
 
