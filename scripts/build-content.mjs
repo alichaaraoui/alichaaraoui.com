@@ -11,6 +11,8 @@
  * not committed.
  */
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -50,12 +52,63 @@ const VIDEO_EXT = new Set([".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv"]);
    widths would never be chosen. The still ladder above it does the responsive
    work before playback starts. */
 /*
- * Bump when the encoding logic changes. Freshness is otherwise judged purely on
- * mtime, so an output made by older rules looks up to date and is skipped — how
- * animated stills stayed animated after they were meant to become posters.
+ * Bump when the encoding logic changes, so every output is made again by the
+ * new rules — otherwise an output made by older rules looks up to date.
  */
 const PIPELINE_VERSION = "2";
 let pipelineStale = false;
+
+/*
+ * Freshness is judged by what a source *contains*, not when it was touched: a
+ * fresh CI checkout gives every file a new mtime, which made each deploy
+ * re-encode everything. Each output folder keeps `.keys.json`, output path →
+ * the key of the source it was made from; the deploy restores these folders
+ * from the Actions cache, so only new or changed media is processed.
+ */
+const KEYS_FILE = ".keys.json";
+const keyStores = new Map();
+
+async function keysFor(place) {
+  if (!keyStores.has(place.dir)) {
+    const file = path.join(place.dir, KEYS_FILE);
+    const data = await fs.readFile(file, "utf8").then(JSON.parse).catch(() => ({}));
+    keyStores.set(place.dir, data);
+  }
+  return keyStores.get(place.dir);
+}
+
+/** Has `out` already been made from a source with this key? */
+async function isFresh(out, key, place) {
+  if (pipelineStale || !(await exists(out))) return false;
+  return (await keysFor(place))[path.relative(place.dir, out)] === key;
+}
+
+async function markMade(out, key, place) {
+  (await keysFor(place))[path.relative(place.dir, out)] = key;
+}
+
+/** Save each key store, dropping entries whose output no longer exists. */
+async function saveKeys() {
+  for (const [dir, keys] of keyStores) {
+    const kept = {};
+    for (const [rel, key] of Object.entries(keys)) {
+      if (await exists(path.join(dir, rel))) kept[rel] = key;
+    }
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, KEYS_FILE), JSON.stringify(kept, null, 1));
+  }
+}
+
+/** A key for a source file: the hash of its bytes. */
+function hashFile(file) {
+  return new Promise((resolve, reject) => {
+    const h = createHash("sha1");
+    createReadStream(file)
+      .on("data", (d) => h.update(d))
+      .on("end", () => resolve(h.digest("hex")))
+      .on("error", reject);
+  });
+}
 
 const VIDEO_WIDTH = 1920;
 const VIDEO_CRF = 20;
@@ -130,7 +183,7 @@ function toSections(body) {
  * are named for the width they actually are, not the rung that was asked for,
  * so the srcset never promises pixels that are not in the file.
  */
-async function buildStill(src, base, slug, produced, sourceMtime, place = WORK) {
+async function buildStill(src, base, slug, produced, sourceKey, place = WORK) {
   const outDir = path.join(place.dir, slug);
   await fs.mkdir(outDir, { recursive: true });
 
@@ -156,15 +209,14 @@ async function buildStill(src, base, slug, produced, sourceMtime, place = WORK) 
     const out = path.join(outDir, name);
 
     // Skip work already done for an unchanged source.
-    const fresh =
-      !pipelineStale && (await exists(out)) && (await fs.stat(out)).mtimeMs > sourceMtime;
-    if (!fresh) {
+    if (!(await isFresh(out, sourceKey, place))) {
       // First frame only: motion is carried by the video, not the still.
       await sharp(src, { failOn: "none" })
         .rotate()
         .resize({ width, withoutEnlargement: true })
         .webp({ quality: 82 })
         .toFile(out);
+      await markMade(out, sourceKey, place);
     }
     rungs.push({ url: `${place.url}/${slug}/${name}`, width });
     produced.add(name);
@@ -189,7 +241,7 @@ async function buildStill(src, base, slug, produced, sourceMtime, place = WORK) 
   if (!animated) return still;
 
   // The stills above are now this clip's poster.
-  const { full, small } = await encodeVideo(src, base, slug, produced, sourceMtime, srcW, place);
+  const { full, small } = await encodeVideo(src, base, slug, produced, sourceKey, srcW, place);
   return {
     ...still,
     video: {
@@ -208,7 +260,7 @@ async function buildStill(src, base, slug, produced, sourceMtime, place = WORK) 
  * a GIF in an <img> cannot be told where to start, so anything that moves is
  * turned into video and played under our control.
  */
-async function encodeVideo(src, base, slug, produced, sourceMtime, srcWidth, place = WORK) {
+async function encodeVideo(src, base, slug, produced, sourceKey, srcWidth, place = WORK) {
   const outDir = path.join(place.dir, slug);
   await fs.mkdir(outDir, { recursive: true });
 
@@ -217,9 +269,7 @@ async function encodeVideo(src, base, slug, produced, sourceMtime, srcWidth, pla
     const name = `${base}-${suffix}.mp4`;
     const out = path.join(outDir, name);
     produced.add(name);
-    const fresh =
-      !pipelineStale && (await exists(out)) && (await fs.stat(out)).mtimeMs > sourceMtime;
-    if (!fresh) {
+    if (!(await isFresh(out, sourceKey, place))) {
       await run(ffmpegPath, [
         "-y", "-loglevel", "error",
         "-i", src,
@@ -233,6 +283,7 @@ async function encodeVideo(src, base, slug, produced, sourceMtime, srcWidth, pla
         "-movflags", "+faststart",
         out,
       ]);
+      await markMade(out, sourceKey, place);
     }
     return { url: `${place.url}/${slug}/${name}`, width: w };
   };
@@ -296,9 +347,9 @@ async function processVideo(slug, file, produced, place = WORK) {
     return null;
   }
 
-  const sourceMtime = (await fs.stat(src)).mtimeMs;
+  const sourceKey = await hashFile(src);
   const width = Math.min(VIDEO_WIDTH, info.width);
-  const { full, small } = await encodeVideo(src, base, slug, produced, sourceMtime, info.width, place);
+  const { full, small } = await encodeVideo(src, base, slug, produced, sourceKey, info.width, place);
 
   // Poster: a frame from a little way in, so it is not a black first frame.
   const at = info.duration > 2 ? Math.min(1, info.duration / 4) : 0;
@@ -314,7 +365,7 @@ async function processVideo(slug, file, produced, place = WORK) {
     frame,
   ]);
 
-  const still = await buildStill(frame, base, slug, produced, sourceMtime, place);
+  const still = await buildStill(frame, base, slug, produced, `${sourceKey}:poster@${at}`, place);
   await fs.rm(path.dirname(frame), { recursive: true, force: true });
   if (!still) return null;
 
@@ -336,8 +387,7 @@ async function processMedia(slug, file, produced, place = WORK) {
   const ext = path.extname(file).toLowerCase();
   if (VIDEO_EXT.has(ext)) return processVideo(slug, file, produced, place);
   const src = path.join(place.content, slug, file);
-  const mtime = (await fs.stat(src)).mtimeMs;
-  return buildStill(src, path.parse(file).name, slug, produced, mtime, place);
+  return buildStill(src, path.parse(file).name, slug, produced, await hashFile(src), place);
 }
 
 /** Delete anything in an output folder that this run did not just produce. */
@@ -653,6 +703,7 @@ async function main() {
   projects.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
   await fs.mkdir(IMAGE_OUT, { recursive: true });
   await fs.writeFile(stamp, PIPELINE_VERSION);
+  await saveKeys();
   await write(projects);
   console.log(`wrote ${path.relative(ROOT, DATA_OUT)}`);
 }

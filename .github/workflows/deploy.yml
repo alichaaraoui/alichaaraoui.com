@@ -24,6 +24,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Resized images and transcoded videos from earlier deploys. The content
+      # build skips anything whose source is unchanged (see .keys.json), so a
+      # deploy only processes new or changed media instead of all of it.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            public/work
+            public/archive-media
+          key: media-${{ hashFiles('content/**', 'scripts/build-content.mjs') }}
+          restore-keys: media-
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
