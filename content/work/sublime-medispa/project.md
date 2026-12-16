@@ -7,7 +7,7 @@ order: -0.75
 href: https://sublimemedispa.com
 hero: 00-walkthrough.mp4
 cover: 01-home.jpg
-card: 00-walkthrough.mp4
+card: 00-card.mp4
 role: End to end. Design, front end, Shopify theme and Studio
 stack: HTML, CSS, JavaScript, Python, Shopify Liquid, Shopify App Bridge, Vagaro
 status: Live at sublimemedispa.com, 2026
